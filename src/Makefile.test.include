@@ -8,6 +8,9 @@ endif
 
 if !ENABLE_FUZZ
 bin_PROGRAMS += test/test_bitcoin
+noinst_PROGRAMS += test/pq_sign
+test_pq_sign_SOURCES = test/pq_sign.c test/mldsa_sign.c test/mldsa_sign.h
+test_pq_sign_CPPFLAGS = $(AM_CPPFLAGS) $(MLDSA_INCLUDES)
 endif
 
 TEST_SRCDIR = test
@@ -22,6 +25,7 @@ JSON_TEST_FILES = \
   test/data/key_io_valid.json \
   test/data/key_io_invalid.json \
   test/data/script_tests.json \
+  test/data/mldsa65.json \
   test/data/sighash.json \
   test/data/tx_invalid.json \
   test/data/tx_valid.json
@@ -65,6 +69,7 @@ endif
 
 # test_bitcoin binary #
 BITCOIN_TESTS =\
+  test/hybrid_tests.cpp \
   test/pegin_witness_tests.cpp \
   test/addrman_tests.cpp \
   test/allocator_tests.cpp \
@@ -198,8 +203,8 @@ BITCOIN_TEST_SUITE += \
   wallet/test/init_test_fixture.h
 endif # ENABLE_WALLET
 
-test_test_bitcoin_SOURCES = $(BITCOIN_TEST_SUITE) $(BITCOIN_TESTS) $(JSON_TEST_FILES) $(RAW_TEST_FILES)
-test_test_bitcoin_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(TESTDEFS) $(EVENT_CFLAGS)
+test_test_bitcoin_SOURCES = test/mldsa_sign.c test/mldsa_sign.h $(BITCOIN_TEST_SUITE) $(BITCOIN_TESTS) $(JSON_TEST_FILES) $(RAW_TEST_FILES)
+test_test_bitcoin_CPPFLAGS = $(MLDSA_INCLUDES) $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(TESTDEFS) $(EVENT_CFLAGS)
 test_test_bitcoin_LDADD = $(LIBTEST_UTIL)
 if ENABLE_WALLET
 test_test_bitcoin_LDADD += $(LIBBITCOIN_WALLET)
