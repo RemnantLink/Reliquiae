@@ -10,6 +10,7 @@
 #include <consensus/validation.h>
 #include <coins.h>
 #include <primitives/pak.h>
+#include <script/hybrid.h>
 #include <script/pegins.h>
 #include <span.h>
 #include <chainparams.h> // Peg-out enforcement
@@ -45,7 +46,10 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     // satisfaction is lower (a single BIP340 signature) but this computation was
     // kept to not further reduce the dust level.
     // See discussion in https://github.com/bitcoin/bitcoin/pull/22779 for details.
-    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
+    if (hybrid::IsProgram(txout.scriptPubKey) && Params().GetConsensus().hybrid_spends) {
+        // Base input plus the stack, two empty issuance proofs and empty peg stack.
+        nSize += 41 + (hybrid::WITNESS_BYTES + 3 + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+    } else if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
         // sum the sizes of the parts of a transaction input
         // with 75% segwit discount applied to the script size.
         nSize += (32 + 4 + 1 + (107 / WITNESS_SCALE_FACTOR) + 4);
@@ -73,6 +77,9 @@ bool IsStandard(const CScript& scriptPubKey, TxoutType& whichType)
     whichType = Solver(scriptPubKey, vSolutions);
 
     CChainParams params = Params();
+    if (whichType == TxoutType::WITNESS_UNKNOWN && params.GetConsensus().hybrid_spends && vSolutions[0][0] == 3) {
+        return hybrid::IsProgram(scriptPubKey);
+    }
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
     } else if (whichType == TxoutType::MULTISIG) {
@@ -200,6 +207,9 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 
         std::vector<std::vector<unsigned char> > vSolutions;
         TxoutType whichType = Solver(prev.scriptPubKey, vSolutions);
+        // Keep generic Bech32m encoding. Native v3 shape and signatures are
+        // checked by the interpreter, preserving specific rejection reasons.
+        if (hybrid::IsProgram(prev.scriptPubKey) && Params().GetConsensus().hybrid_spends) continue;
         if (whichType == TxoutType::NONSTANDARD || whichType == TxoutType::WITNESS_UNKNOWN) {
             // WITNESS_UNKNOWN failures are typically also caught with a policy
             // flag in the script interpreter, but it can be helpful to catch

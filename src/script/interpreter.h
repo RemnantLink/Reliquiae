@@ -159,6 +159,9 @@ enum : uint32_t {
     //
     SCRIPT_VERIFY_SIMPLICITY = (1U << 23),
 
+    // Native AND-only v3 on reliquiae-pqtest.
+    SCRIPT_VERIFY_HYBRID = (1U << 24),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -209,7 +212,9 @@ struct PrecomputedTransactionData
     //! Whether m_spent_outputs is initialized.
     bool m_spent_outputs_ready = false;
 
-    //! ELEMENTS: parent genesis hash
+    //! Shared ALL-only body for native v3 inputs.
+    std::optional<uint256> m_hybrid_body;
+    //! ELEMENTS: sidechain genesis hash
     const uint256 m_hash_genesis_block;
     CHashWriter m_tapsighash_hasher;
 
@@ -222,9 +227,10 @@ struct PrecomputedTransactionData
      * @param[in]   spent_outputs  The CTxOuts being spent, one for each tx.vin, in order.
      * @param[in]   force          Whether to precompute data for all optional features,
      *                             regardless of what is in the inputs (used at signing
-     *                             time, when the inputs aren't filled in yet). */
+     *                             time, when the inputs aren't filled in yet).
+     * @param[in] enable_hybrid    Cache the v3 body for native hybrid spends. */
     template <class T>
-    void Init(const T& tx, std::vector<CTxOut>&& spent_outputs, bool force = false);
+    void Init(const T& tx, std::vector<CTxOut>&& spent_outputs, bool force = false, bool enable_hybrid = false);
 
     template <class T>
     explicit PrecomputedTransactionData(const T& tx);

@@ -33,6 +33,7 @@
 #include <policy/settings.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/hybrid.h>
 #include <script/pegins.h>
 #include <random.h>
 #include <reverse_iterator.h>
@@ -293,9 +294,6 @@ bool CheckSequenceLocks(CBlockIndex* tip,
     }
     return EvaluateSequenceLocks(index, lockPair);
 }
-
-// Returns the script flags which should be checked for a given block
-static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consensus::Params& chainparams);
 
 static void LimitMempoolSize(CTxMemPool& pool, CCoinsViewCache& coins_cache, size_t limit, std::chrono::seconds age)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main, pool.cs)
@@ -683,6 +681,19 @@ private:
     bool m_rbf{false};
 };
 
+// Count from the actual UTXOs before queuing scripts, even on a cache hit.
+// Peg-ins cannot exist on the unpegged hybrid chain.
+static unsigned int HybridChecks(const CTransaction& tx, const CCoinsViewCache& view)
+{
+    unsigned int checks{0};
+    if (!tx.IsCoinBase()) {
+        for (const auto& in : tx.vin) {
+            if (!in.m_is_pegin && hybrid::IsProgram(view.AccessCoin(in.prevout).out.scriptPubKey)) checks += 2;
+        }
+    }
+    return checks;
+}
+
 bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 {
     AssertLockHeld(cs_main);
@@ -912,8 +923,12 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         }
     }
 
+    const unsigned int hybrid_checks = args.m_chainparams.GetConsensus().hybrid_spends ? HybridChecks(tx, m_view) : 0;
+    if (hybrid_checks > MAX_BLOCK_HYBRID_CHECKS) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-hybrid-checks");
+    }
     entry.reset(new CTxMemPoolEntry(ptx, ws.m_base_fees, nAcceptTime, m_active_chainstate.m_chain.Height(),
-            fSpendsCoinbase, nSigOpsCost, lp, setPeginsSpent));
+            fSpendsCoinbase, nSigOpsCost, lp, setPeginsSpent, hybrid_checks));
     ws.m_vsize = entry->GetTxSize();
 
     if (nSigOpsCost > MAX_STANDARD_TX_SIGOPS_COST)
@@ -1072,6 +1087,7 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     TxValidationState& state = ws.m_state;
 
     unsigned int scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    if (args.m_chainparams.GetConsensus().hybrid_spends) scriptVerifyFlags |= SCRIPT_VERIFY_HYBRID;
 
     // Temporarily add additional script flags based on the activation of
     // Dynamic Federations. This can be included in the
@@ -1781,7 +1797,7 @@ bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
             assert(!coin.IsSpent());
             spent_outputs.emplace_back(coin.out);
         }
-        txdata.Init(tx, std::move(spent_outputs));
+        txdata.Init(tx, std::move(spent_outputs), /*force=*/false, flags & SCRIPT_VERIFY_HYBRID);
     }
     assert(txdata.m_spent_outputs.size() == tx.vin.size());
 
@@ -2001,9 +2017,9 @@ public:
 
 static ThresholdConditionCache warningcache[VERSIONBITS_NUM_BITS] GUARDED_BY(cs_main);
 
-static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consensus::Params& consensusparams)
+unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consensus::Params& consensusparams)
 {
-    unsigned int flags = SCRIPT_VERIFY_NONE;
+    unsigned int flags = consensusparams.hybrid_spends ? SCRIPT_VERIFY_HYBRID : SCRIPT_VERIFY_NONE;
 
     // BIP16 didn't become active until Apr 1 2012 (on mainnet, and
     // retroactively applied to testnet)
@@ -2306,6 +2322,7 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
     CAmountMap fee_map;
     int nInputs = 0;
     int64_t nSigOpsCost = 0;
+    unsigned int hybrid_checks{0};
     blockundo.vtxundo.reserve(block.vtx.size() - 1);
 
     // ELEMENTS:
@@ -2376,6 +2393,12 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         // * witness (when witness enabled in flags and excludes coinbase)
+        if (flags & SCRIPT_VERIFY_HYBRID) {
+            hybrid_checks += HybridChecks(tx, view);
+            if (hybrid_checks > MAX_BLOCK_HYBRID_CHECKS) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-hybrid-checks");
+            }
+        }
         nSigOpsCost += GetTransactionSigOpCost(tx, view, flags);
         if (nSigOpsCost > MAX_BLOCK_SIGOPS_COST) {
             LogPrintf("ERROR: ConnectBlock(): too many sigops\n");

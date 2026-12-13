@@ -541,7 +541,8 @@ crypto_libbitcoin_crypto_arm_shani_a_CPPFLAGS += -DENABLE_ARM_SHANI
 crypto_libbitcoin_crypto_arm_shani_a_SOURCES = crypto/sha256_arm_shani.cpp
 
 # consensus: shared between all executables that validate any consensus rules.
-libelements_consensus_a_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
+MLDSA_INCLUDES = -I$(srcdir)/mldsa-native/mldsa
+libelements_consensus_a_CPPFLAGS = $(MLDSA_INCLUDES) $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
 libelements_consensus_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libelements_consensus_a_SOURCES = \
   arith_uint256.cpp \
@@ -573,6 +574,9 @@ libelements_consensus_a_SOURCES = \
   pubkey.cpp \
   pubkey.h \
   script/bitcoinconsensus.cpp \
+  script/hybrid.cpp \
+  script/hybrid.h \
+  script/mldsa_verify.c \
   script/interpreter.cpp \
   script/interpreter.h \
   script/script.cpp \
@@ -828,7 +832,7 @@ libelementsconsensus_la_SOURCES = support/cleanse.cpp $(crypto_libbitcoin_crypto
 
 libelementsconsensus_la_LDFLAGS = $(AM_LDFLAGS) -no-undefined $(RELDFLAGS)
 libelementsconsensus_la_LIBADD = $(LIBSECP256K1) $(LIBELEMENTSSIMPLICITY)
-libelementsconsensus_la_CPPFLAGS = $(AM_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -I$(srcdir)/$(ELEMENTS_SIMPLICITY_INCLUDE_DIR_INT) -DBUILD_BITCOIN_INTERNAL
+libelementsconsensus_la_CPPFLAGS = $(MLDSA_INCLUDES) $(AM_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -I$(srcdir)/$(ELEMENTS_SIMPLICITY_INCLUDE_DIR_INT) -DBUILD_BITCOIN_INTERNAL
 libelementsconsensus_la_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 
 endif
@@ -862,7 +866,7 @@ CLEANFILES += wallet/test/*.gcda wallet/test/*.gcno
 CLEANFILES += zmq/*.gcda zmq/*.gcno
 CLEANFILES += obj/build.h
 
-EXTRA_DIST = $(CTAES_DIST)
+EXTRA_DIST = $(CTAES_DIST) mldsa-native
 
 
 config/bitcoin-config.h: config/stamp-h1

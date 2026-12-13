@@ -110,6 +110,7 @@ void BlockAssembler::resetBlock()
     // Reserve space for coinbase tx
     nBlockWeight = 4000;
     nBlockSigOpsCost = 400;
+    m_hybrid_checks = 0;
     fIncludeWitness = false;
 
     // These counters do not include coinbase tx
@@ -271,7 +272,10 @@ bool BlockAssembler::TestPackage(uint64_t packageSize, int64_t packageSigOpsCost
 //   segwit activation)
 bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& package) const
 {
+    unsigned int checks = m_hybrid_checks;
     for (CTxMemPool::txiter it : package) {
+        checks += it->GetHybridChecks();
+        if (checks > MAX_BLOCK_HYBRID_CHECKS) return false;
         if (!IsFinalTx(it->GetTx(), nHeight, m_lock_time_cutoff)) {
             return false;
         }
@@ -290,6 +294,7 @@ void BlockAssembler::AddToBlock(CTxMemPool::txiter iter)
     nBlockWeight += iter->GetTxWeight();
     ++nBlockTx;
     nBlockSigOpsCost += iter->GetSigOpCost();
+    m_hybrid_checks += iter->GetHybridChecks();
     nFees += iter->GetFee();
     inBlock.insert(iter);
 

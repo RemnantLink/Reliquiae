@@ -152,6 +152,7 @@ private:
     uint64_t nBlockWeight;
     uint64_t nBlockTx;
     uint64_t nBlockSigOpsCost;
+    unsigned int m_hybrid_checks{0};
     CAmount nFees;
     CTxMemPool::setEntries inBlock;
 

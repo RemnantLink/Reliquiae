@@ -10,6 +10,7 @@
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
 #include <pubkey.h>
+#include <script/hybrid.h>
 #include <script/script.h>
 #include <uint256.h>
 extern "C" {
@@ -2543,7 +2544,7 @@ uint256 GetRangeproofsHash(const T& txTo) {
 } // namespace
 
 template <class T>
-void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent_outputs, bool force)
+void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent_outputs, bool force, bool enable_hybrid)
 {
     assert(!m_spent_outputs_ready);
 
@@ -2575,12 +2576,33 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
         if (uses_bip341_taproot && uses_bip143_segwit) break; // No need to scan further if we already need all.
     }
 
-    if (uses_bip143_segwit || uses_bip341_taproot) {
-        // Computations shared between both sighash schemes.
+    const bool uses_hybrid = enable_hybrid && std::any_of(m_spent_outputs.begin(), m_spent_outputs.end(),
+        [](const CTxOut& out) { return hybrid::IsProgram(out.scriptPubKey); });
+    if (uses_bip143_segwit || uses_bip341_taproot || uses_hybrid) {
+        // Computations shared between sighash schemes.
         m_prevouts_single_hash = GetPrevoutsSHA256(txTo);
         m_sequences_single_hash = GetSequencesSHA256(txTo);
         m_outputs_single_hash = GetOutputsSHA256(txTo);
         m_issuances_single_hash = GetIssuanceSHA256(txTo);
+    }
+    if (uses_hybrid) {
+        // Unlike Taproot, include peg stacks and normalize absent witness
+        // vectors to their wire encoding before the first signature is added.
+        CHashWriter aux(SER_GETHASH, 0);
+        const CTxInWitness empty_in;
+        const CTxOutWitness empty_out;
+        const auto& wit = txTo.witness;
+        for (size_t i = 0; i < txTo.vin.size(); ++i) {
+            const auto& w = i < wit.vtxinwit.size() ? wit.vtxinwit[i] : empty_in;
+            aux << w.vchIssuanceAmountRangeproof << w.vchInflationKeysRangeproof << w.m_pegin_witness.stack;
+        }
+        for (size_t i = 0; i < txTo.vout.size(); ++i) {
+            aux << (i < wit.vtxoutwit.size() ? wit.vtxoutwit[i] : empty_out);
+        }
+        m_hybrid_body = (CHashWriter(SER_GETHASH, 0) << txTo.nVersion << txTo.nLockTime
+            << GetOutpointFlagsSHA256(txTo) << m_prevouts_single_hash << m_sequences_single_hash
+            << GetSpentScriptsSHA256(m_spent_outputs) << GetSpentAssetsAmountsSHA256(m_spent_outputs)
+            << m_issuances_single_hash << m_outputs_single_hash << aux.GetSHA256()).GetSHA256();
     }
     if (uses_bip143_segwit) {
         hashPrevouts = SHA256Uint256(m_prevouts_single_hash);
@@ -2688,8 +2710,8 @@ PrecomputedTransactionData::PrecomputedTransactionData(const T& txTo)
 }
 
 // explicit instantiation
-template void PrecomputedTransactionData::Init(const CTransaction& txTo, std::vector<CTxOut>&& spent_outputs, bool force);
-template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, std::vector<CTxOut>&& spent_outputs, bool force);
+template void PrecomputedTransactionData::Init(const CTransaction& txTo, std::vector<CTxOut>&& spent_outputs, bool force, bool enable_hybrid);
+template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, std::vector<CTxOut>&& spent_outputs, bool force, bool enable_hybrid);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTransaction& txTo);
 
@@ -3369,6 +3391,11 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             }
             return set_success(serror);
         }
+    } else if (witversion == 3 && (flags & SCRIPT_VERIFY_HYBRID)) {
+        if (is_p2sh) return set_error(serror, SCRIPT_ERR_HYBRID_NESTED);
+        if (program.size() != 32) return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WRONG_LENGTH);
+        const ScriptError result = hybrid::Verify(witness, program, checker);
+        return result == SCRIPT_ERR_OK ? set_success(serror) : set_error(serror, result);
     } else {
         if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) {
             return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);

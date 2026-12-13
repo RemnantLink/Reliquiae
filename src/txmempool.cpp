@@ -82,7 +82,8 @@ bool TestLockPointValidity(CChain& active_chain, const LockPoints& lp)
 CTxMemPoolEntry::CTxMemPoolEntry(const CTransactionRef& tx, CAmount fee,
                                  int64_t time, unsigned int entry_height,
                                  bool spends_coinbase, int64_t sigops_cost, LockPoints lp,
-                                 const std::set<std::pair<uint256, COutPoint>>& _setPeginsSpent)
+                                 const std::set<std::pair<uint256, COutPoint>>& _setPeginsSpent,
+                                 unsigned int hybrid_checks)
     : tx{tx},
       nFee{fee},
       nTxWeight(GetTransactionWeight(*tx)),
@@ -90,6 +91,7 @@ CTxMemPoolEntry::CTxMemPoolEntry(const CTransactionRef& tx, CAmount fee,
       nTime{time},
       entryHeight{entry_height},
       spendsCoinbase{spends_coinbase},
+      m_hybrid_checks{hybrid_checks},
       sigOpCost{sigops_cost},
       m_modified_fee{nFee},
       lockPoints{lp},

@@ -86,6 +86,20 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Public key is neither compressed or uncompressed";
         case SCRIPT_ERR_CLEANSTACK:
             return "Stack size must be exactly one after execution";
+        case SCRIPT_ERR_HYBRID_COUNT:
+            return "Hybrid v3 expected four witness items";
+        case SCRIPT_ERR_HYBRID_SIZE:
+            return "Hybrid v3 wrong witness item size";
+        case SCRIPT_ERR_HYBRID_KEY:
+            return "Hybrid v3 key commitment mismatch";
+        case SCRIPT_ERR_HYBRID_DATA:
+            return "Hybrid v3 missing transaction data";
+        case SCRIPT_ERR_HYBRID_SCHNORR:
+            return "Hybrid v3 invalid Schnorr signature";
+        case SCRIPT_ERR_HYBRID_MLDSA:
+            return "Hybrid v3 invalid ML-DSA-65 signature";
+        case SCRIPT_ERR_HYBRID_NESTED:
+            return "Hybrid v3 requires native witness";
         case SCRIPT_ERR_WITNESS_PROGRAM_WRONG_LENGTH:
             return "Witness program has incorrect length";
         case SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY:
