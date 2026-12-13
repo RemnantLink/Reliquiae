@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
@@ -52,6 +53,32 @@ struct BlockAndHeaderTipInfo
     int header_height;
     int64_t header_time;
     double verification_progress;
+};
+
+//! Only populated from fully validated active-chain headers.
+struct FederationCertificate {
+    uint8_t bitmap;
+    size_t bytes;
+};
+
+struct FederationBlock {
+    uint256 hash;
+    int height{-1};
+    std::optional<FederationCertificate> certificate;
+};
+
+struct FederationSnapshot {
+    std::string roster;
+    unsigned threshold{0};
+    size_t members{0};
+    std::vector<FederationBlock> blocks;
+};
+
+struct TransactionEvidence {
+    FederationBlock block;
+    CTransactionRef transaction;
+    std::vector<std::optional<CScript>> spent_scripts;
+    bool pruned{false};
 };
 
 //! External signer interface used by the GUI.
@@ -145,6 +172,10 @@ public:
 
     //! Get num blocks.
     virtual int getNumBlocks() = 0;
+
+    //! May read from disk. Call from a worker thread.
+    virtual FederationSnapshot getFederation() = 0;
+    virtual TransactionEvidence getTransactionEvidence(CTransactionRef tx, const uint256& block_hash, int height) = 0;
 
     //! Get best block hash.
     virtual uint256 getBestBlockHash() = 0;

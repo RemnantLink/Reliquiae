@@ -97,6 +97,8 @@ WalletTx MakeWalletTx(CWallet& wallet, const CWalletTx& wtx)
 WalletTxStatus MakeWalletTxStatus(const CWallet& wallet, const CWalletTx& wtx)
 {
     WalletTxStatus result;
+    result.wallet_tip = wallet.GetLastBlockHash();
+    if (const auto* confirmed = wtx.state<TxStateConfirmed>()) result.confirmed_block_hash = confirmed->confirmed_block_hash;
     result.block_height =
         wtx.state<TxStateConfirmed>() ? wtx.state<TxStateConfirmed>()->confirmed_block_height :
         wtx.state<TxStateConflicted>() ? wtx.state<TxStateConflicted>()->conflicting_block_height :

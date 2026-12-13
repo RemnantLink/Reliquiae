@@ -6,6 +6,8 @@
 #include <banman.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/hybrid_block.h>
+#include <undo.h>
 #include <deploymentstatus.h>
 #include <external_signer.h>
 #include <init.h>
@@ -40,6 +42,7 @@
 #include <uint256.h>
 #include <univalue.h>
 #include <util/check.h>
+#include <util/strencodings.h>
 #include <util/system.h>
 #include <util/translation.h>
 #include <validation.h>
@@ -224,6 +227,100 @@ public:
         LOCK(::cs_main);
         return chainman().ActiveChain().Height();
     }
+    static std::optional<interfaces::FederationCertificate> certificate(const CBlockHeader& header)
+    {
+        // The block ID excludes its witness. Check the actual pairs and bitmap
+        // together even for a header recovered from the block index.
+        const auto& params = Params().GetConsensus();
+        if (!params.block_federation || params.block_federation->signers.size() != 4 ||
+            params.block_federation->threshold != PQTEST_THRESHOLD || !hybrid_block::Verify(header, params)) return {};
+        const auto& witness = header.m_signblock_witness;
+        return interfaces::FederationCertificate{witness.stack.front().front(), witness.GetSerializedSize()};
+    }
+
+    interfaces::FederationSnapshot getFederation() override
+    {
+        interfaces::FederationSnapshot result;
+        const auto& federation = Params().GetConsensus().block_federation;
+        if (!federation) return result;
+        const auto root = hybrid_block::Commitment(*federation);
+        if (!root) return result;
+        result.roster = HexStr(*root);
+        result.threshold = federation->threshold;
+        result.members = federation->signers.size();
+        std::vector<CBlockHeader> headers;
+        {
+            LOCK(::cs_main);
+            for (auto* index = chainman().ActiveChain().Tip(); index && headers.size() < 20; index = index->pprev) {
+                result.blocks.push_back({index->GetBlockHash(), index->nHeight, {}});
+                headers.emplace_back();
+                if (index->nHeight && index->IsValid(BLOCK_VALID_SCRIPTS)) {
+                    CBlockIndex tmp;
+                    const auto* full = index->trimmed() ? index->untrim_to(&tmp) : index;
+                    if (full && !full->trimmed()) headers.back() = full->GetBlockHeader();
+                }
+            }
+        }
+        for (size_t i = 0; i < headers.size(); ++i) {
+            if (!headers[i].IsNull() && headers[i].GetHash() == result.blocks[i].hash) {
+                result.blocks[i].certificate = certificate(headers[i]);
+            }
+        }
+        return result;
+    }
+
+    interfaces::TransactionEvidence getTransactionEvidence(CTransactionRef tx, const uint256& block_hash, int height) override
+    {
+        interfaces::TransactionEvidence result;
+        if (!tx || !Params().GetConsensus().block_federation) return result;
+        result.transaction = tx;
+        result.spent_scripts.resize(tx->vin.size());
+        if (block_hash.IsNull()) {
+            for (size_t i = 0; i < tx->vin.size(); ++i) {
+                const auto& out = tx->vin[i].prevout;
+                Coin coin;
+                if (getUnspentOutput(out, coin)) {
+                    result.spent_scripts[i] = coin.out.scriptPubKey;
+                } else if (const auto parent = m_context->mempool ? m_context->mempool->get(out.hash) : nullptr; parent && out.n < parent->vout.size()) {
+                    result.spent_scripts[i] = parent->vout[out.n].scriptPubKey;
+                }
+            }
+            return result;
+        }
+
+        const CBlockIndex* index;
+        bool have_undo;
+        {
+            LOCK(::cs_main);
+            index = chainman().ActiveChain()[height];
+            if (!index || index->GetBlockHash() != block_hash || !index->IsValid(BLOCK_VALID_SCRIPTS)) return {};
+            if (!(index->nStatus & BLOCK_HAVE_DATA)) {
+                result.pruned = true;
+                return result;
+            }
+            have_undo = index->nStatus & BLOCK_HAVE_UNDO;
+        }
+        CBlock block;
+        if (!ReadBlockFromDisk(block, index, Params().GetConsensus())) return {};
+        const auto it = std::find_if(block.vtx.begin(), block.vtx.end(), [&](const auto& candidate) {
+            return candidate->GetHash() == tx->GetHash();
+        });
+        if (it == block.vtx.end()) return {};
+        result.transaction = *it;
+        result.block = {block_hash, height, certificate(block)};
+        const size_t pos = it - block.vtx.begin();
+        CBlockUndo undo;
+        if (pos && have_undo && UndoReadFromDisk(undo, index) && pos <= undo.vtxundo.size()) {
+            const auto& coins = undo.vtxundo[pos - 1].vprevout;
+            if (coins.size() == tx->vin.size()) {
+                for (size_t i = 0; i < coins.size(); ++i) {
+                    if (!coins[i].IsSpent()) result.spent_scripts[i] = coins[i].out.scriptPubKey;
+                }
+            }
+        }
+        return result;
+    }
+
     uint256 getBestBlockHash() override
     {
         const CBlockIndex* tip = WITH_LOCK(::cs_main, return chainman().ActiveChain().Tip());

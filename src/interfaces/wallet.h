@@ -414,6 +414,8 @@ struct WalletTx
 //! Updated transaction status.
 struct WalletTxStatus
 {
+    uint256 confirmed_block_hash{};
+    uint256 wallet_tip{};
     int block_height;
     int blocks_to_maturity;
     int depth_in_main_chain;
