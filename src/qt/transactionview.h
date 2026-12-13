@@ -63,6 +63,7 @@ public:
 
 protected:
     void changeEvent(QEvent* e) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     WalletModel *model{nullptr};

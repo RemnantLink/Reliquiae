@@ -11,6 +11,7 @@
 #include <QPainterPath>
 #include <QColor>
 #include <QTimer>
+#include <QDateTime>
 
 #include <chrono>
 #include <cmath>
@@ -66,6 +67,39 @@ void TrafficGraphWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.fillRect(rect(), Reliquiae::active() ? Reliquiae::surface() : QColor(Qt::black));
 
+    if (Reliquiae::active()) {
+        const QRect plot = rect().adjusted(54, 25, -10, -48);
+        if (plot.isEmpty()) return;
+        const double step = std::max(1.0, std::ceil(fMax / 5.0));
+        for (int i = 0; i <= 5; ++i) {
+            const int y = plot.bottom() - plot.height() * i / 5;
+            painter.setPen(Reliquiae::line());
+            painter.drawLine(plot.left(), y, plot.right(), y);
+            painter.setPen(Reliquiae::muted());
+            painter.drawText(0, y - 12, 46, 24, Qt::AlignRight | Qt::AlignVCenter, QString::number(step * i));
+        }
+        const auto now = QDateTime::currentDateTimeUtc();
+        for (int i = 0; i <= 6; ++i) {
+            const auto time = now.addSecs(-m_range.count() * 10 * (6 - i));
+            const int x = plot.left() + plot.width() * i / 6;
+            painter.drawText(qBound(0, x - 36, width() - 72), plot.bottom() + 10, 72, 26, Qt::AlignCenter, time.toString("HH:mm"));
+        }
+        painter.setRenderHint(QPainter::Antialiasing);
+        auto stroke = [&](const QQueue<float>& rates, const QPen& pen) {
+            QPainterPath path;
+            for (int i = 0; i < rates.size(); ++i) {
+                QPointF point(plot.right() - i * plot.width() / double(DESIRED_SAMPLES),
+                              plot.bottom() - rates[i] * plot.height() / (5 * step));
+                if (!i) path.moveTo(point);
+                else path.lineTo(point);
+            }
+            painter.setPen(pen);
+            painter.drawPath(path);
+        };
+        stroke(vSamplesIn, QPen(Reliquiae::accent(), 2));
+        stroke(vSamplesOut, QPen(Reliquiae::success(), 2, Qt::DashLine));
+        return;
+    }
     if(fMax <= 0.0f) return;
 
     QColor axisCol(Reliquiae::active() ? Reliquiae::muted() : QColor(Qt::gray));
@@ -174,4 +208,5 @@ void TrafficGraphWidget::clear()
         nLastBytesOut = clientModel->node().getTotalBytesSent();
     }
     timer->start();
+    update();
 }

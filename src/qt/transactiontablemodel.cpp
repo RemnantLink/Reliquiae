@@ -18,6 +18,7 @@
 #include <assetsdir.h>
 #include <core_io.h>
 #include <interfaces/handler.h>
+#include <interfaces/node.h>
 #include <uint256.h>
 #include <util/system.h>
 #include <policy/policy.h>
@@ -28,6 +29,7 @@
 #include <QColor>
 #include <QDateTime>
 #include <QDebug>
+#include <QFont>
 #include <QIcon>
 #include <QLatin1Char>
 #include <QLatin1String>
@@ -41,7 +43,11 @@ static int column_alignments[] = {
         Qt::AlignLeft|Qt::AlignVCenter, /* date */
         Qt::AlignLeft|Qt::AlignVCenter, /* type */
         Qt::AlignLeft|Qt::AlignVCenter, /* address */
-        Qt::AlignRight|Qt::AlignVCenter /* amount */
+        Qt::AlignRight|Qt::AlignVCenter, /* amount */
+        Qt::AlignLeft|Qt::AlignVCenter, /* input */
+        Qt::AlignLeft|Qt::AlignVCenter, /* witness */
+        Qt::AlignLeft|Qt::AlignVCenter, /* confirmations */
+        Qt::AlignLeft|Qt::AlignVCenter /* signers */
     };
 
 // Comparison operator for sort/binary search of model tx list
@@ -102,6 +108,56 @@ public:
      */
     QList<TransactionRecord> cachedWallet;
 
+    struct Entry {
+        uint256 block;
+        uint64_t request;
+        std::optional<TransactionDesc::Facts> facts;
+    };
+    std::map<uint256, Entry> evidence;
+    uint64_t sequence{0};
+
+    QVariant facts(const TransactionRecord& rec)
+    {
+        auto* model = parent->walletModel;
+        const auto tip = model->getLastBlockProcessed();
+        if (tip.IsNull() || rec.statusUpdateNeeded(tip)) return {};
+        const auto hash = rec.hash;
+        const auto block = rec.status.confirmed_block_hash;
+        auto found = evidence.find(hash);
+        if (found != evidence.end() && found->second.block == block) {
+            if (found->second.facts) return QVariant::fromValue(*found->second.facts);
+            return {};
+        }
+
+        // An update can replace the wallet transaction (including its witness)
+        // while a read for the same txid is queued. Do not revive the old entry.
+        const auto id = ++sequence;
+        evidence[hash] = {block, id, {}};
+        auto tx = model->wallet().getTx(hash);
+        const auto unit = model->getOptionsModel()->getDisplayUnit();
+        const int height = rec.status.block_height;
+        model->clientModel().requestSnapshot(parent, [=](interfaces::Node& node) {
+            auto result = TransactionDesc::inspect(node.getTransactionEvidence(tx, block, height), unit);
+            return [=] {
+                auto entry = evidence.find(hash);
+                if (entry == evidence.end() || entry->second.request != id) return;
+                if (tip != model->getLastBlockProcessed()) {
+                    evidence.erase(entry);
+                } else {
+                    entry->second.facts = result;
+                }
+                const auto begin = cachedWallet.cbegin();
+                const auto first = std::lower_bound(begin, cachedWallet.cend(), hash, TxLessThan());
+                const auto last = std::upper_bound(first, cachedWallet.cend(), hash, TxLessThan());
+                if (first != last) {
+                    Q_EMIT parent->dataChanged(parent->index(first - begin, TransactionTableModel::InputType),
+                                               parent->index(last - begin - 1, TransactionTableModel::Signers));
+                }
+            };
+        });
+        return {};
+    }
+
     /** True when model finishes loading all wallet transactions on start */
     bool m_loaded = false;
     /** True when transactions are being notified, for instance when scanning */
@@ -136,6 +192,7 @@ public:
     {
         qDebug() << "TransactionTablePriv::updateWallet: " + QString::fromStdString(hash.ToString()) + " " + QString::number(status);
 
+        evidence.erase(hash);
         // Find bounds of this transaction in model
         QList<TransactionRecord>::iterator lower = std::lower_bound(
             cachedWallet.begin(), cachedWallet.end(), hash, TxLessThan());
@@ -202,11 +259,15 @@ public:
             parent->endRemoveRows();
             break;
         case CT_UPDATED:
-            // Miscellaneous updates -- nothing to do, status update will take care of this, and is only computed for
-            // visible transactions.
+            // Recompute status lazily, including for a detail dialog that is
+            // open while the containing block changes.
             for (int i = lowerIndex; i < upperIndex; i++) {
                 TransactionRecord *rec = &cachedWallet[i];
                 rec->status.needsUpdate = true;
+            }
+            if (Reliquiae::active() && inModel) {
+                Q_EMIT parent->dataChanged(parent->index(lowerIndex, TransactionTableModel::Status),
+                                           parent->index(upperIndex - 1, TransactionTableModel::Signers));
             }
             break;
         }
@@ -229,7 +290,7 @@ public:
             int numBlocks;
             int64_t block_time;
             if (!cur_block_hash.IsNull() && rec->statusUpdateNeeded(cur_block_hash) && wallet.tryGetTxStatus(rec->hash, wtx, numBlocks, block_time)) {
-                rec->updateStatus(wtx, cur_block_hash, numBlocks, block_time);
+                rec->updateStatus(wtx, Reliquiae::active() ? wtx.wallet_tip : cur_block_hash, numBlocks, block_time);
             }
             return rec;
         }
@@ -262,6 +323,7 @@ TransactionTableModel::TransactionTableModel(const PlatformStyle *_platformStyle
     subscribeToCoreSignals();
 
     columns << QString() << QString() << tr("Date") << tr("Type") << tr("Label") << tr("Amount");
+    if (Reliquiae::active()) columns << tr("Input") << tr("Witness") << tr("Confirmations") << tr("Block signers");
     priv->refreshWallet(walletModel->wallet());
 
     connect(walletModel->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &TransactionTableModel::updateDisplayUnit);
@@ -284,6 +346,10 @@ void TransactionTableModel::updateTransaction(const QString &hash, int status, b
 
 void TransactionTableModel::updateConfirmations()
 {
+    if (Reliquiae::active() && priv->size()) {
+        Q_EMIT dataChanged(index(0, Status), index(priv->size()-1, Signers));
+        return;
+    }
     // Blocks came in since last poll.
     // Invalidate status (number of confirmations) and (possibly) description
     //  for all rows. Qt is smart enough to only actually request the data for the
@@ -530,9 +596,38 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
     TransactionRecord *rec = static_cast<TransactionRecord*>(index.internalPointer());
 
     const auto column = static_cast<ColumnIndex>(index.column());
+    const auto amount = rec->activity_outputs == 1 ? rec->activity_amount.value_or(rec->amount) : rec->amount;
+    const auto depth = rec->status.depth;
+    const bool current = !rec->status.m_cur_block_hash.IsNull() && !rec->status.needsUpdate;
     switch (role) {
+    case FoldedFeeRole: return rec->folded_fee;
+    case HistoryAmountRole: return qint64(amount);
+    case HistoryTextRole:
+        return GUIUtil::formatAssetAmount(rec->asset, amount, walletModel->getOptionsModel()->getDisplayUnit(), BitcoinUnits::SeparatorStyle::NEVER);
+    case DepthRole:
+        if (!current || rec->status.m_cur_block_hash != walletModel->getLastBlockProcessed()) return {};
+        return depth;
+    case BlockHashRole:
+        if (!index.data(DepthRole).isValid() || rec->status.confirmed_block_hash.IsNull()) return {};
+        return QString::fromStdString(rec->status.confirmed_block_hash.GetHex());
+    case FactsRole: return priv->facts(*rec);
+    case InputRole:
+    case WitnessBytesRole:
+    case CertificateRole: {
+        const auto value = priv->facts(*rec);
+        if (!value.isValid()) return {};
+        const auto facts = value.value<TransactionDesc::Facts>();
+        if (role == InputRole) return QVariant::fromValue(facts.type);
+        if (role == WitnessBytesRole && facts.witness) return *facts.witness;
+        if (role == CertificateRole && facts.bitmap) return facts.bitmap;
+        return {};
+    }
     case RawDecorationRole:
         switch (column) {
+        case InputType:
+        case Witness:
+        case Signers:
+        case Confirmations: return {};
         case Status:
             return txStatusDecoration(rec);
         case Watchonly:
@@ -546,11 +641,45 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         assert(false);
     case Qt::DecorationRole:
     {
+        if (Reliquiae::active()) {
+            using namespace Reliquiae;
+            if (column == ToAddress) return icon(amount > 0 ? Symbol::Receive : Symbol::Send, muted());
+            if (column == Confirmations && index.data(DepthRole).isValid()) return icon(depth > 0 ? Symbol::Synced : Symbol::Clock, depth > 0 ? success() : attention());
+        }
         QIcon icon = qvariant_cast<QIcon>(index.data(RawDecorationRole));
         return platformStyle->TextColorIcon(icon);
     }
     case Qt::DisplayRole:
+        if (Reliquiae::active()) {
+            if (column == Date) return index.data(DateRole).toDateTime().toUTC().toString("dd MMM · HH:mm");
+            if (column == ToAddress) {
+                auto label = index.data(LabelRole).toString();
+                if (label.isEmpty()) label = index.data(AddressRole).toString();
+                return label.isEmpty() ? formatTxType(rec) : label;
+            }
+            if (column == Amount) {
+                return QString((amount > 0 ? "+" : "") + GUIUtil::formatAssetAmount(rec->asset, amount, walletModel->getOptionsModel()->getDisplayUnit(),
+                    BitcoinUnits::SeparatorStyle::NEVER, rec->asset != ::policyAsset));
+            }
+        }
         switch (column) {
+        case InputType: {
+            auto input = index.data(InputRole);
+            return input.isValid() ? TransactionDesc::inputName(input.value<TransactionDesc::Input>()) : tr("Unavailable");
+        }
+        case Witness: {
+            const auto bytes = index.data(WitnessBytesRole);
+            return bytes.isValid() ? tr("%1 B").arg(QLocale().toString(bytes.toULongLong())) : tr("Unavailable");
+        }
+        case Confirmations:
+            if (!index.data(DepthRole).isValid()) return tr("Unavailable");
+            if (depth > 0) return QLocale().toString(depth);
+            if (rec->status.status == TransactionStatus::Abandoned) return tr("Abandoned");
+            if (rec->status.status == TransactionStatus::Conflicted) return tr("Conflicted");
+            return depth == 0 ? tr("Pending") : tr("Unavailable");
+        case Signers:
+            if (index.data(CertificateRole).isValid()) return tr("3 of 4 · both signatures");
+            return depth == 0 && index.data(DepthRole).isValid() && rec->status.status == TransactionStatus::Unconfirmed ? tr("Pending") : tr("Unavailable");
         case Status: return {};
         case Watchonly: return {};
         case Date:
@@ -566,9 +695,14 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
     case Qt::EditRole:
         // Edit role is used for sorting, so return the unformatted values
         switch (column) {
+        case InputType: return index.data();
+        case Witness: return index.data(WitnessBytesRole);
+        case Confirmations: return index.data(DepthRole);
+        case Signers: return index.data(CertificateRole);
         case Status:
             return QString::fromStdString(rec->status.sortKey);
         case Date:
+            if (Reliquiae::active()) return rec->time;
             return QString::fromStdString(strprintf("%020-%s", rec->time, rec->status.sortKey));
         case Type:
             return formatTxType(rec);
@@ -577,16 +711,23 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         case ToAddress:
             return formatTxToAddress(rec, true);
         case Amount:
-            return qint64(rec->amount);
+            return qint64(amount);
         } // no default case, so the compiler can warn about missing cases
         assert(false);
     case Qt::ToolTipRole:
         return formatTooltip(rec);
     case Qt::TextAlignmentRole:
         return column_alignments[index.column()];
+    case Qt::FontRole:
+        if (Reliquiae::active() && column == Amount) {
+            QFont font;
+            font.setWeight(QFont::DemiBold);
+            return font;
+        }
+        return {};
     case Qt::ForegroundRole:
         if (Reliquiae::active()) {
-            if (!rec->status.countsForBalance) return Reliquiae::attention();
+            if (column == Confirmations && index.data(DepthRole).isValid()) return depth > 0 ? Reliquiae::success() : Reliquiae::attention();
             if (index.column() == Amount && rec->amount > 0) return Reliquiae::success();
             if (index.column() == ToAddress && addressColor(rec).isValid()) return Reliquiae::muted();
             return {};
@@ -725,6 +866,7 @@ QModelIndex TransactionTableModel::index(int row, int column, const QModelIndex 
 
 void TransactionTableModel::updateDisplayUnit()
 {
+    priv->evidence.clear();
     if (Reliquiae::active()) Q_EMIT headerDataChanged(Qt::Horizontal, Amount, Amount);
     // emit dataChanged to update Amount column with the current unit
     Q_EMIT dataChanged(index(0, Amount), index(priv->size()-1, Amount));

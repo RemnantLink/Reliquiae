@@ -45,7 +45,7 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
 
     transactionsPage = new QWidget(this);
     QVBoxLayout *vbox = new QVBoxLayout();
-    QHBoxLayout *hbox_buttons = new QHBoxLayout();
+
     transactionView = new TransactionView(platformStyle, this);
     transactionView->setModel(walletModel);
 
@@ -55,10 +55,16 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     if (platformStyle->getImagesOnButtons()) {
         exportButton->setIcon(platformStyle->SingleColorIcon(":/icons/export"));
     }
-    hbox_buttons->addStretch();
-    hbox_buttons->addWidget(exportButton);
-    vbox->addLayout(hbox_buttons);
     transactionsPage->setLayout(vbox);
+    if (Reliquiae::active()) {
+        exportButton->setText(tr("&Export CSV"));
+        Reliquiae::pageHeading(transactionsPage, tr("Transactions"))->addWidget(exportButton);
+    } else {
+        auto* buttons = new QHBoxLayout;
+        buttons->addStretch();
+        buttons->addWidget(exportButton);
+        vbox->addLayout(buttons);
+    }
 
     receiveCoinsPage = new ReceiveCoinsDialog(platformStyle);
     receiveCoinsPage->setModel(walletModel);
@@ -77,7 +83,6 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
         connect(this, &WalletView::setPrivacy, transactionView, &TransactionView::setPrivacy);
         connect(this, &WalletView::setPrivacy, this, [this](bool masked) { m_masked = masked; });
         Reliquiae::stylePage(receiveCoinsPage, tr("Receive"));
-        Reliquiae::stylePage(transactionsPage, tr("Transactions"));
         for (auto* frame : receiveCoinsPage->findChildren<QFrame*>(QString(), Qt::FindDirectChildrenOnly)) {
             if (frame->layout()) frame->setProperty("card", true);
         }

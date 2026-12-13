@@ -50,7 +50,10 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     QHBoxLayout *hlayout = new QHBoxLayout();
     hlayout->setContentsMargins(0,0,0,0);
 
-    if (platformStyle->getUseExtraSpacing()) {
+    if (Reliquiae::active()) {
+        hlayout->setSpacing(10);
+        hlayout->setContentsMargins(26, 15, 26, 15);
+    } else if (platformStyle->getUseExtraSpacing()) {
         hlayout->setSpacing(5);
         hlayout->addSpacing(26);
     } else {
@@ -134,18 +137,39 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
 
     transactionView = new QTableView(this);
     transactionView->setObjectName("transactionView");
+    auto* root = vlayout;
+    if (Reliquiae::active()) {
+        auto* card = new QFrame;
+        card->setProperty("card", true);
+        root->addWidget(card);
+        vlayout = new QVBoxLayout(card);
+        vlayout->setContentsMargins(1, 0, 1, 0);
+        dateWidget->setItemText(0, tr("All dates"));
+        typeWidget->setItemText(0, tr("All types"));
+        dateWidget->setFixedWidth(135);
+        typeWidget->setFixedWidth(135);
+        amountWidget->setFixedWidth(140);
+        amountWidget->setPlaceholderText(tr("Min. tRLQ"));
+        search_widget->setPlaceholderText(tr("Search labels, addresses or transaction IDs"));
+    }
     vlayout->addLayout(hlayout);
     vlayout->addWidget(createDateRangeWidget());
     vlayout->addWidget(transactionView);
     vlayout->setSpacing(0);
     int width = transactionView->verticalScrollBar()->sizeHint().width();
     // Cover scroll bar width with spacing
-    if (platformStyle->getUseExtraSpacing()) {
+    if (Reliquiae::active()) {
+        auto* hint = Reliquiae::label(tr("Hybrid inputs and block signers use both Schnorr and ML-DSA-65. Double-click a row or press Enter for details."), "muted");
+        hint->setContentsMargins(24, 14, 24, 14);
+        hint->setWordWrap(true);
+        vlayout->addWidget(Reliquiae::divider());
+        vlayout->addWidget(hint);
+    } else if (platformStyle->getUseExtraSpacing()) {
         hlayout->addSpacing(width+2);
     } else {
         hlayout->addSpacing(width);
     }
-    transactionView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    transactionView->setVerticalScrollBarPolicy(Reliquiae::active() ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOn);
     transactionView->setTabKeyNavigation(false);
     transactionView->setContextMenuPolicy(Qt::CustomContextMenu);
     transactionView->installEventFilter(this);
@@ -156,7 +180,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     transactionView->verticalHeader()->hide();
 
     QSettings settings;
-    if (!transactionView->horizontalHeader()->restoreState(settings.value("TransactionViewHeaderState").toByteArray())) {
+    if (!Reliquiae::active() && !transactionView->horizontalHeader()->restoreState(settings.value("TransactionViewHeaderState").toByteArray())) {
         transactionView->setColumnWidth(TransactionTableModel::Status, STATUS_COLUMN_WIDTH);
         transactionView->setColumnWidth(TransactionTableModel::Watchonly, WATCHONLY_COLUMN_WIDTH);
         transactionView->setColumnWidth(TransactionTableModel::Date, DATE_COLUMN_WIDTH);
@@ -203,6 +227,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
 
 TransactionView::~TransactionView()
 {
+    if (Reliquiae::active()) return;
     QSettings settings;
     settings.setValue("TransactionViewHeaderState", transactionView->horizontalHeader()->saveState());
 }
@@ -228,15 +253,15 @@ void TransactionView::setModel(WalletModel *_model)
             auto* header = transactionView->horizontalHeader();
             header->setStretchLastSection(false);
             header->setSectionResizeMode(TransactionTableModel::ToAddress, QHeaderView::Stretch);
-            transactionView->verticalHeader()->setDefaultSectionSize(42);
-            if (!QSettings().contains("TransactionViewHeaderState")) {
-                transactionView->setColumnWidth(TransactionTableModel::Date, 180);
-                transactionView->setColumnWidth(TransactionTableModel::Type, 150);
-                transactionView->setColumnWidth(TransactionTableModel::Amount, 200);
-            }
-            amountWidget->setFixedWidth(140);
-            typeWidget->setFixedWidth(155);
-            layout()->setSpacing(12);
+            using M = TransactionTableModel;
+            transactionView->setShowGrid(false);
+            transactionView->setAlternatingRowColors(false);
+            transactionView->setWordWrap(false);
+            transactionView->setAccessibleName(tr("Transactions"));
+            transactionView->setColumnHidden(M::Status, true);
+            transactionView->setColumnHidden(M::Type, true);
+            header->moveSection(header->visualIndex(M::Amount), M::Signers);
+            transactionView->verticalHeader()->setDefaultSectionSize(44);
         }
         transactionView->sortByColumn(TransactionTableModel::Date, Qt::DescendingOrder);
 
@@ -269,6 +294,22 @@ void TransactionView::setModel(WalletModel *_model)
         // Watch-only signal
         connect(_model, &WalletModel::notifyWatchonlyChanged, this, &TransactionView::updateWatchOnlyColumn);
     }
+}
+
+void TransactionView::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (!Reliquiae::active() || !transactionProxyModel) return;
+    const bool wide = Reliquiae::metrics(window()->size()).control == 40;
+    if (property("wideColumns") == QVariant(wide)) return;
+    setProperty("wideColumns", wide);
+    using M = TransactionTableModel;
+    transactionView->setColumnWidth(M::Date, wide ? 172 : 131);
+    transactionView->setColumnWidth(M::InputType, wide ? 94 : 85);
+    transactionView->setColumnWidth(M::Witness, wide ? 105 : 101);
+    transactionView->setColumnWidth(M::Confirmations, wide ? 156 : 139);
+    transactionView->setColumnWidth(M::Signers, wide ? 211 : 193);
+    transactionView->setColumnWidth(M::Amount, wide ? 175 : 147);
 }
 
 void TransactionView::changeEvent(QEvent* e)
@@ -396,7 +437,7 @@ void TransactionView::exportClicked()
     writer.addColumn(tr("Type"), TransactionTableModel::Type, Qt::EditRole);
     writer.addColumn(tr("Label"), 0, TransactionTableModel::LabelRole);
     writer.addColumn(tr("Address"), 0, TransactionTableModel::AddressRole);
-    writer.addColumn(BitcoinUnits::getAmountColumnTitle(model->getOptionsModel()->getDisplayUnit()), 0, TransactionTableModel::FormattedAmountRole);
+    writer.addColumn(BitcoinUnits::getAmountColumnTitle(model->getOptionsModel()->getDisplayUnit()), 0, Reliquiae::active() ? TransactionTableModel::HistoryTextRole : TransactionTableModel::FormattedAmountRole);
     writer.addColumn(tr("ID"), 0, TransactionTableModel::TxHashRole);
 
     if(!writer.write()) {
@@ -482,7 +523,7 @@ void TransactionView::copyLabel()
 
 void TransactionView::copyAmount()
 {
-    GUIUtil::copyEntryData(transactionView, 0, TransactionTableModel::FormattedAmountRole);
+    GUIUtil::copyEntryData(transactionView, 0, Reliquiae::active() ? TransactionTableModel::HistoryTextRole : TransactionTableModel::FormattedAmountRole);
 }
 
 void TransactionView::copyTxID()
@@ -553,7 +594,7 @@ void TransactionView::showDetails()
     QModelIndexList selection = transactionView->selectionModel()->selectedRows();
     if(!selection.isEmpty())
     {
-        TransactionDescDialog *dlg = new TransactionDescDialog(selection.at(0));
+        TransactionDescDialog *dlg = new TransactionDescDialog(selection.at(0), Reliquiae::active() ? this : nullptr);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
         dlg->show();
     }
@@ -655,6 +696,10 @@ bool TransactionView::eventFilter(QObject *obj, QEvent *event)
     if (event->type() == QEvent::KeyPress)
     {
         QKeyEvent *ke = static_cast<QKeyEvent *>(event);
+        if (Reliquiae::active() && (ke->key() == Qt::Key_Enter || ke->key() == Qt::Key_Return)) {
+            showDetails();
+            return true;
+        }
         if (ke->key() == Qt::Key_C && ke->modifiers().testFlag(Qt::ControlModifier))
         {
              GUIUtil::copyEntryData(transactionView, 0, TransactionTableModel::TxPlainTextRole);

@@ -207,13 +207,14 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
     }
 
     if (Params().GetConsensus().hybrid_spends) {
-        // Keep the full history and CSV itemized. The overview only needs
+        // Preserve the underlying output and fee records. The overview needs
         // one signed amount per transaction and asset, even for many payees.
         std::map<CAsset, TransactionRecord*> first;
         for (auto& part : parts) {
             auto* summary = first.emplace(part.asset, &part).first->second;
             summary->activity_amount = summary->activity_amount.value_or(0) + part.amount;
             if (part.type != Fee) ++summary->activity_outputs;
+            else part.folded_fee = summary->activity_outputs == 1;
         }
     }
     return parts;
@@ -251,6 +252,8 @@ void TransactionRecord::updateStatus(const interfaces::WalletTxStatus& wtx, cons
         idx,
         typesort);
     status.countsForBalance = wtx.is_trusted && !(wtx.blocks_to_maturity > 0);
+    status.confirmed_block_hash = wtx.confirmed_block_hash;
+    status.block_height = wtx.block_height;
     status.depth = wtx.depth_in_main_chain;
     status.m_cur_block_hash = block_hash;
 

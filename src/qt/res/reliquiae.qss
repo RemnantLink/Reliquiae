@@ -23,12 +23,11 @@ QToolBar QToolButton, RPCConsole QTabBar::tab {
 QToolBar[compact=true] QToolButton { padding: 3px 12px 0; }
 RPCConsole QTabWidget { background: @surface; }
 RPCConsole QTabWidget::tab-bar { left: 0; }
-RPCConsole QTabWidget::pane { border: 1px solid @line; background: @surface; border-radius: 13px; margin: 26px 49px; }
-RPCConsole QTabWidget[compact=true]::pane { margin: 20px 28px; }
+RPCConsole QTabWidget::pane { border: none; border-top: 1px solid @line; background: @canvas; }
 RPCConsole QTabBar::tab:first { margin-left: 49px; }
 RPCConsole QTabWidget[compact=true] QTabBar::tab:first { margin-left: 28px; }
 RPCConsole QTabBar::tab { min-height: 57px; min-width: 120px; }
-RPCConsole QTabWidget::pane { padding: 5px; }
+RPCConsole QTabWidget[compact=true] QTabBar::tab { min-width: 90px; }
 QWidget[widePage=true] QLineEdit, QWidget[widePage=true] QComboBox,
 QWidget[widePage=true] QAbstractSpinBox { min-height: 38px; }
 QWidget[widePage=true] QAbstractSpinBox QLineEdit { min-height: 0; }
@@ -138,3 +137,38 @@ QTableView#recentRequestsView { border: 0; border-radius: 12px; font-size: 14px;
 #recentRequestsView QHeaderView::section { border-top: 1px solid @line; padding-left: 24px; font-size: 13px; }
 #recentRequestsView::item { border-bottom: 1px solid @line; padding: 0 22px; }
 RPCConsole QTabBar { background: @surface; border: 0; }
+#transactionDetail QLabel { font-size: 14px; }
+#transactionDetail QLabel[dialogTitle=true] { font-size: 22px; }
+#transactionDetail QLabel[heading=true] { font-size: 18px; }
+QFrame#certificate { background: @subtle; border: 1px solid @line; border-radius: 8px; }
+QTableView#transactionView, QTableView#peerWidget, QTableView[ledger=true] {
+    border: 0; font-size: 14px; alternate-background-color: @subtle;
+}
+#transactionView QHeaderView::section, #peerWidget QHeaderView::section, QTableView[ledger=true] QHeaderView::section {
+    font-size: 13px; font-weight: 600; padding: 10px 8px; border-top: 1px solid @line;
+}
+#transactionView::item, #peerWidget::item, QTableView[ledger=true]::item {
+    border-bottom: 1px solid @line; padding: 0 6px;
+}
+RPCConsole QLabel, #tab_federation QLabel { font-size: 14px; }
+RPCConsole QLabel#pageHeading { font-size: 28px; }
+RPCConsole #brandBar QLabel#brand { font-size: 20px; }
+RPCConsole #brandBar QLabel#testNetwork { font-size: 13px; }
+RPCConsole QLabel[heading=true], #tab_federation QLabel[heading=true] { font-size: 19px; }
+RPCConsole QLabel[identifier=true], #tab_federation QLabel[identifier=true] { font-family: "Roboto Mono"; font-size: 13px; }
+RPCConsole QLabel[warning=true], #tab_federation QLabel[warning=true] { background: @sand; padding: 14px; border-radius: 8px; }
+RPCConsole QLabel[received=true] { color: @accent; font-weight: 600; }
+RPCConsole QLabel[sent=true] { color: @success; font-weight: 600; }
+RPCConsole #messagesWidget { border: none; }
+RPCConsole #lineEdit { font-family: "Roboto Mono"; }
+RPCConsole #widget_1, RPCConsole #peersTabRightPanel {
+    background: @surface; border: 1px solid @line; border-radius: 13px;
+}
+RPCConsole #detailWidget { background: @surface; }
+RPCConsole #detailWidget QLabel { font-size: 13px; }
+RPCConsole #peersTabRightPanel QLabel#peerHeading { font-size: 19px; font-weight: 600; }
+RPCConsole #tab_peers QLabel[notice=true] { padding: 16px; }
+RPCConsole #tab_info QLabel[identifier=true] { font-weight: 400; }
+RPCConsole #memberTable::item { border: 0; padding: 0; }
+RPCConsole #tab_federation QTableView::item { padding: 0; }
+RPCConsole #tab_federation QHeaderView::section { padding: 8px 0; }

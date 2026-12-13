@@ -37,7 +37,11 @@ public:
         Date = 2,
         Type = 3,
         ToAddress = 4,
-        Amount = 5
+        Amount = 5,
+        InputType,
+        Witness,
+        Confirmations,
+        Signers
     };
 
     /** Roles to get specific information from a transaction row.
@@ -77,6 +81,15 @@ public:
         ActivityAmountRole,
         ActivityTextRole,
         ActivityOutputsRole,
+        InputRole,
+        WitnessBytesRole,
+        DepthRole,
+        CertificateRole,
+        BlockHashRole,
+        FactsRole,
+        HistoryAmountRole,
+        HistoryTextRole,
+        FoldedFeeRole,
     };
 
     int rowCount(const QModelIndex &parent) const override;

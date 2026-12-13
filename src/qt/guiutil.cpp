@@ -8,6 +8,7 @@
 #include <qt/bitcoinunits.h>
 #include <qt/platformstyle.h>
 #include <qt/qvalidatedlineedit.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/sendcoinsrecipient.h>
 
 #include <asset.h>
@@ -826,7 +827,7 @@ QString formatServicesStr(quint64 mask)
 QString formatPingTime(std::chrono::microseconds ping_time)
 {
     return (ping_time == std::chrono::microseconds::max() || ping_time == 0us) ?
-        QObject::tr("N/A") :
+        (Reliquiae::active() ? QObject::tr("Unknown") : QObject::tr("N/A")) :
         QObject::tr("%1 ms").arg(QString::number((int)(count_microseconds(ping_time) / 1000), 10));
 }
 

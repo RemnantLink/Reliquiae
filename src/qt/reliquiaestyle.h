@@ -23,6 +23,8 @@ QColor accent();
 QColor success();
 QColor attention();
 QColor muted();
+QString abbreviated(const QString& value);
+QString signerSlots(int bitmap);
 QString productName();
 void install();
 void applyAppearance();

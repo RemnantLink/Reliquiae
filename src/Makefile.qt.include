@@ -130,6 +130,7 @@ BITCOIN_QT_H = \
   qt/macos_appnap.h \
   qt/modaloverlay.h \
   qt/networkstyle.h \
+  qt/federationtab.h \
   qt/reliquiaestyle.h \
   qt/notificator.h \
   qt/openuridialog.h \
@@ -236,6 +237,8 @@ BITCOIN_QT_BASE_CPP = \
   qt/intro.cpp \
   qt/modaloverlay.cpp \
   qt/networkstyle.cpp \
+  qt/federationtab.cpp \
+  qt/nodetabs.cpp \
   qt/reliquiaestyle.cpp \
   qt/notificator.cpp \
   qt/optionsdialog.cpp \

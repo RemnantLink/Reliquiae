@@ -8,9 +8,12 @@
 
 #include <qt/reliquiaestyle.h>
 #include <qt/rpcconsole.h>
+#include <qt/federationtab.h>
 #include <qt/forms/ui_debugwindow.h>
 
+#include <chain.h>
 #include <chainparams.h>
+#include <clientversion.h>
 #include <interfaces/node.h>
 #include <netbase.h>
 #include <qt/bantablemodel.h>
@@ -582,6 +585,7 @@ RPCConsole::RPCConsole(interfaces::Node& node, const PlatformStyle *_platformSty
     m_node.rpcSetTimerInterfaceIfUnset(rpcTimerInterface);
 
     setTrafficGraphRange(INITIAL_TRAFFIC_GRAPH_MINS);
+    if (Reliquiae::active()) setupNodeTabs();
     updateDetailWidget();
 
     consoleFontSize = settings.value(fontSizeSettingsKey, QFont().pointSize()).toInt();
@@ -701,20 +705,26 @@ void RPCConsole::setClientModel(ClientModel *model, int bestblock_height, int64_
         ui->peerWidget->setSelectionMode(QAbstractItemView::ExtendedSelection);
         ui->peerWidget->setContextMenuPolicy(Qt::CustomContextMenu);
 
-        if (!ui->peerWidget->horizontalHeader()->restoreState(m_peer_widget_header_state)) {
+        if (Reliquiae::active() || !ui->peerWidget->horizontalHeader()->restoreState(m_peer_widget_header_state)) {
             ui->peerWidget->setColumnWidth(PeerTableModel::Address, ADDRESS_COLUMN_WIDTH);
             ui->peerWidget->setColumnWidth(PeerTableModel::Subversion, SUBVERSION_COLUMN_WIDTH);
             ui->peerWidget->setColumnWidth(PeerTableModel::Ping, PING_COLUMN_WIDTH);
-            if (Reliquiae::active()) {
-                auto* header = ui->peerWidget->horizontalHeader();
-                header->setDefaultSectionSize(82);
-                ui->peerWidget->setColumnWidth(PeerTableModel::NetNodeId, 68);
-                ui->peerWidget->setColumnWidth(PeerTableModel::Address, 164);
-                ui->peerWidget->setColumnWidth(PeerTableModel::Network, 100);
-                ui->peerWidget->setColumnWidth(PeerTableModel::Ping, 70);
-                ui->peerWidget->setColumnWidth(PeerTableModel::Subversion, 162);
-                ui->peerWidget->verticalHeader()->setDefaultSectionSize(42);
-            }
+        }
+        if (Reliquiae::active()) {
+            using M = PeerTableModel;
+            auto* table = ui->peerWidget;
+            for (auto col : {M::ConnectionType, M::Network, M::Sent, M::Received, M::Subversion}) table->hideColumn(col);
+            auto* header = table->horizontalHeader();
+            header->setSectionResizeMode(M::Address, QHeaderView::Stretch);
+            table->setColumnWidth(M::NetNodeId, 54);
+            table->setColumnWidth(M::Direction, 109);
+            table->setColumnWidth(M::Ping, 82);
+            table->setColumnWidth(M::Transport, 115);
+            table->setColumnWidth(M::PQ, 64);
+            table->setColumnWidth(M::Identity, 110);
+            table->verticalHeader()->setDefaultSectionSize(49);
+            table->sortByColumn(M::NetNodeId, Qt::AscendingOrder);
+            connect(model->getPeerTableModel(), &QAbstractItemModel::dataChanged, this, &RPCConsole::updateNetworkState);
         }
         ui->peerWidget->horizontalHeader()->setStretchLastSection(true);
         ui->peerWidget->setItemDelegateForColumn(PeerTableModel::NetNodeId, new PeerIdViewDelegate(this));
@@ -735,7 +745,7 @@ void RPCConsole::setClientModel(ClientModel *model, int bestblock_height, int64_
 
         // peer table signal handling - update peer details when selecting new node
         connect(ui->peerWidget->selectionModel(), &QItemSelectionModel::selectionChanged, this, &RPCConsole::updateDetailWidget);
-        connect(model->getPeerTableModel(), &QAbstractItemModel::dataChanged, [this] { updateDetailWidget(); });
+        connect(model->getPeerTableModel(), &QAbstractItemModel::dataChanged, this, [this] { updateDetailWidget(); });
 
         // set up ban table
         ui->banlistWidget->setModel(model->getBanTableModel());
@@ -776,6 +786,14 @@ void RPCConsole::setClientModel(ClientModel *model, int bestblock_height, int64_
         ui->startupTime->setText(model->formatClientStartupTime());
         ui->networkName->setText(QString::fromStdString(Params().NetworkIDString()));
 
+        if (m_federation) {
+            ui->clientVersion->setText("Reliquiae-Qt " + QString("%1.%2.%3").arg(CLIENT_VERSION_MAJOR).arg(CLIENT_VERSION_MINOR).arg(CLIENT_VERSION_BUILD));
+            ui->startupTime->setText(QDateTime::fromSecsSinceEpoch(GetStartupTime(), Qt::UTC).toString("dd MMM yyyy · HH:mm 'UTC'"));
+            ui->dataDir->setWordWrap(false);
+            ui->dataDir->setToolTip(model->dataDir());
+            ui->dataDir->setText(ui->dataDir->fontMetrics().elidedText(model->dataDir(), Qt::ElideLeft, 220));
+        }
+
         //Setup autocomplete and attach it
         QStringList wordList;
         std::vector<std::string> commandList = m_node.listRpcCommands();
@@ -813,7 +831,9 @@ void RPCConsole::addWallet(WalletModel * const walletModel)
         // First wallet added, set to default so long as the window isn't presently visible (and potentially in use)
         ui->WalletSelector->setCurrentIndex(1);
     }
-    if (ui->WalletSelector->count() > 2) {
+    if (m_federation) {
+        ui->WalletSelector->show();
+    } else if (ui->WalletSelector->count() > 2) {
         ui->WalletSelector->setVisible(true);
         ui->WalletSelectorLabel->setVisible(true);
     }
@@ -822,7 +842,9 @@ void RPCConsole::addWallet(WalletModel * const walletModel)
 void RPCConsole::removeWallet(WalletModel * const walletModel)
 {
     ui->WalletSelector->removeItem(ui->WalletSelector->findData(QVariant::fromValue(walletModel)));
-    if (ui->WalletSelector->count() == 2) {
+    if (m_federation) {
+        ui->WalletSelector->setVisible(ui->WalletSelector->count() > 1);
+    } else if (ui->WalletSelector->count() == 2) {
         ui->WalletSelector->setVisible(false);
         ui->WalletSelectorLabel->setVisible(false);
     }
@@ -934,7 +956,7 @@ void RPCConsole::clear(bool keep_prompt)
                  "<span class=\"secwarning\">",
                  "<span>");
 
-    message(CMD_REPLY, welcome_message, true);
+    message(CMD_REPLY, m_federation ? welcome_message.section("\n\n", 0, 0) : welcome_message, true);
 }
 
 void RPCConsole::keyPressEvent(QKeyEvent *event)
@@ -981,6 +1003,22 @@ void RPCConsole::message(int category, const QString &message, bool html)
 
 void RPCConsole::updateNetworkState()
 {
+    if (!clientModel) return;
+    if (m_federation) {
+        const auto stats = clientModel->peerProtection();
+        if (!stats) {
+            for (auto* field : {ui->numberOfConnections, m_pq, m_verified, m_sessions}) field->setText(ts.unknown);
+            return;
+        }
+        ui->numberOfConnections->setText(clientModel->node().getNetworkActive() ?
+            tr("%1 · %2 outbound, %3 inbound").arg(stats->peers).arg(stats->peers - stats->inbound).arg(stats->inbound) : tr("Disabled"));
+        m_pq->setText(tr("%1 of %2").arg(stats->pq).arg(stats->peers) + (stats->pq ? tr(" · X-Wing") : QString()));
+        m_verified->setText(tr("%1 of %2").arg(stats->verified).arg(stats->peers));
+        auto summary = tr("%1 post-quantum  ·  %2 verified").arg(stats->pq).arg(stats->verified);
+        if (stats->pending) summary += tr("  ·  %1 pending").arg(stats->pending);
+        m_sessions->setText(summary);
+        return;
+    }
     QString connections = QString::number(clientModel->getNumConnections()) + " (";
     connections += tr("In:") + " " + QString::number(clientModel->getNumConnections(CONNECTIONS_IN)) + " / ";
     connections += tr("Out:") + " " + QString::number(clientModel->getNumConnections(CONNECTIONS_OUT)) + ")";
@@ -1008,6 +1046,16 @@ void RPCConsole::setNetworkActive(bool networkActive)
 void RPCConsole::setNumBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, bool headers)
 {
     if (!headers) {
+        if (m_federation) {
+            ui->numberOfBlocks->setText(count >= 0 ? QLocale().toString(count) : ts.unknown);
+            ui->lastBlockTime->setText(blockDate.isValid() && blockDate.toSecsSinceEpoch() > 0 ?
+                blockDate.toUTC().toString("dd MMM yyyy · HH:mm:ss 'UTC'") : ts.unknown);
+            const bool syncing = blockDate.secsTo(QDateTime::currentDateTime()) >= MAX_BLOCK_TIME_GAP;
+            m_sync->setText(blockDate.isValid() && count >= 0 ? (syncing ? tr("Syncing") : tr("✓  Up to date")) : ts.unknown);
+            m_sync->setStyleSheet(QString("color: %1").arg((syncing ? Reliquiae::attention() : Reliquiae::success()).name()));
+            refreshFederation();
+            return;
+        }
         ui->numberOfBlocks->setText(QString::number(count));
         ui->lastBlockTime->setText(blockDate.toString());
     }
@@ -1015,6 +1063,10 @@ void RPCConsole::setNumBlocks(int count, const QDateTime& blockDate, double nVer
 
 void RPCConsole::setMempoolSize(long numberOfTxs, size_t dynUsage)
 {
+    if (m_federation) {
+        ui->mempoolSize->setText(tr("%1 tx · %2").arg(numberOfTxs).arg(GUIUtil::formatBytes(dynUsage)));
+        return;
+    }
     ui->mempoolNumberTxs->setText(QString::number(numberOfTxs));
 
     if (dynUsage < 1000000)
@@ -1216,7 +1268,7 @@ void RPCConsole::updateDetailWidget()
     ui->peerConnectionType->setText(GUIUtil::ConnectionTypeToQString(stats->nodeStats.m_conn_type, /* prepend_direction */ true));
     ui->peerNetwork->setText(GUIUtil::NetworkToQString(stats->nodeStats.m_network));
     if (stats->nodeStats.m_permissionFlags == NetPermissionFlags::None) {
-        ui->peerPermissions->setText(ts.na);
+        ui->peerPermissions->setText(m_federation ? tr("None") : ts.na);
     } else {
         QStringList permissions;
         for (const auto& permission : NetPermissions::ToStrings(stats->nodeStats.m_permissionFlags)) {
@@ -1224,7 +1276,7 @@ void RPCConsole::updateDetailWidget()
         }
         ui->peerPermissions->setText(permissions.join(" & "));
     }
-    ui->peerMappedAS->setText(stats->nodeStats.m_mapped_as != 0 ? QString::number(stats->nodeStats.m_mapped_as) : ts.na);
+    ui->peerMappedAS->setText(stats->nodeStats.m_mapped_as != 0 ? QString::number(stats->nodeStats.m_mapped_as) : (m_federation ? ts.unknown : ts.na));
 
     // This check fails for example if the lock was busy and
     // nodeStateStats couldn't be fetched.
@@ -1248,12 +1300,20 @@ void RPCConsole::updateDetailWidget()
         ui->peerAddrRateLimited->setText(QString::number(stats->nodeStateStats.m_addr_rate_limited));
     }
 
+    if (m_federation) {
+        if (!stats->fNodeStateStatsAvailable || !PeerTableModel::ready(stats->nodeStats)) {
+            for (auto* field : {ui->peerSyncHeight, ui->peerCommonHeight, ui->peerHeight, ui->peerPingWait,
+                                ui->peerAddrRelayEnabled, ui->peerAddrProcessed, ui->peerAddrRateLimited}) field->setText(ts.unknown);
+        }
+        updateSession(stats->nodeStats);
+    }
     ui->peersTabRightPanel->show();
 }
 
 void RPCConsole::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    if (m_federation) ui->peersTabRightPanel->setFixedWidth(Reliquiae::metrics(size()).control == 36 ? 267 : 310);
 }
 
 void RPCConsole::showEvent(QShowEvent *event)
@@ -1369,6 +1429,14 @@ void RPCConsole::showOrHideBanTableIfRequired()
 void RPCConsole::setTabFocus(enum TabTypes tabType)
 {
     ui->tabWidget->setCurrentIndex(int(tabType));
+    if (tabType == TabTypes::FEDERATION && m_federation) m_federation->focusBlocks();
+}
+
+std::vector<RPCConsole::TabTypes> RPCConsole::tabs() const
+{
+    std::vector<TabTypes> result{TabTypes::INFO, TabTypes::CONSOLE, TabTypes::GRAPH, TabTypes::PEERS};
+    if (m_federation) result.push_back(TabTypes::FEDERATION);
+    return result;
 }
 
 QString RPCConsole::tabTitle(TabTypes tab_type) const
@@ -1382,6 +1450,7 @@ QKeySequence RPCConsole::tabShortcut(TabTypes tab_type) const
     case TabTypes::INFO: return QKeySequence(Qt::CTRL + Qt::Key_I);
     case TabTypes::CONSOLE: return QKeySequence(Qt::CTRL + Qt::Key_T);
     case TabTypes::GRAPH: return QKeySequence(Qt::CTRL + Qt::Key_N);
+    case TabTypes::FEDERATION: return QKeySequence(Qt::CTRL + Qt::Key_F);
     case TabTypes::PEERS: return QKeySequence(Qt::CTRL + Qt::Key_P);
     } // no default case, so the compiler can warn about missing cases
 

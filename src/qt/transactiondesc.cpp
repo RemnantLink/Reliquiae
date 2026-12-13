@@ -14,6 +14,8 @@
 #include <qt/walletmodel.h>
 
 #include <chainparams.h>
+#include <script/hybrid.h>
+#include <QLocale>
 #include <consensus/consensus.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
@@ -372,4 +374,72 @@ QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wall
 
     strHTML += "</font></html>";
     return strHTML;
+}
+
+QString TransactionDesc::inputName(Input type)
+{
+    switch (type) {
+    case Input::Hybrid: return tr("Hybrid");
+    case Input::Other: return tr("Other");
+    case Input::Peg: return tr("Peg-in");
+    case Input::Coinbase: return tr("Coinbase");
+    case Input::Mixed: return tr("Mixed");
+    case Input::Pruned: return tr("Pruned");
+    case Input::Unknown: return tr("Unavailable");
+    }
+    return {};
+}
+
+TransactionDesc::Facts TransactionDesc::inspect(const interfaces::TransactionEvidence& evidence, int unit)
+{
+    Facts result;
+    result.height = evidence.block.height;
+    if (evidence.block.certificate) result.bitmap = evidence.block.certificate->bitmap;
+    if (!evidence.transaction) return result;
+    const auto& tx = *evidence.transaction;
+    QStringList fees;
+    for (const auto& fee : GetFeeMap(tx)) {
+        if (fee.second) fees << GUIUtil::formatAssetAmount(fee.first, fee.second, unit, BitcoinUnits::SeparatorStyle::NEVER);
+    }
+    result.fee = fees.join(", ");
+    if (tx.IsCoinBase()) {
+        result.type = Input::Coinbase;
+        return result;
+    }
+
+    quint64 bytes{0};
+    bool complete = !tx.vin.empty();
+    for (size_t i = 0; i < tx.vin.size(); ++i) {
+        const auto* witness = i < tx.witness.vtxinwit.size() ? &tx.witness.vtxinwit[i] : nullptr;
+        Input type = evidence.pruned ? Input::Pruned : Input::Unknown;
+        if (tx.vin[i].m_is_pegin) {
+            type = Input::Peg;
+        } else if (i < evidence.spent_scripts.size() && evidence.spent_scripts[i]) {
+            const auto& script = *evidence.spent_scripts[i];
+            if (!hybrid::IsProgram(script)) {
+                type = Input::Other;
+            } else if (witness) {
+                const auto& stack = witness->scriptWitness.stack;
+                if (stack.size() == 4 && stack[0].size() == 32 && stack[1].size() == hybrid::ML_PUBLIC_BYTES &&
+                    stack[2].size() == 64 && stack[3].size() == hybrid::ML_SIGNATURE_BYTES) {
+                    const auto key = hybrid::Commitment(Params().HashGenesisBlock(), stack[0], stack[1]);
+                    if (std::equal(key.begin(), key.end(), script.begin() + 2)) type = Input::Hybrid;
+                }
+            }
+        }
+        QString size = tr("Unavailable");
+        if (witness && !witness->IsNull()) {
+            const quint64 count = GetSerializeSize(*witness);
+            bytes += count;
+            result.stack += witness->scriptWitness.GetSerializedSize();
+            size = tr("%1 B").arg(QLocale().toString(count));
+        } else {
+            complete = false;
+        }
+        result.inputs << tr("%1 · %2").arg(inputName(type), size);
+        if (!i) result.type = type;
+        else if (result.type != type) result.type = Input::Mixed;
+    }
+    if (complete) result.witness = bytes;
+    return result;
 }

@@ -5,6 +5,7 @@
 #include <qt/peertablemodel.h>
 
 #include <qt/guiconstants.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/guiutil.h>
 
 #include <interfaces/node.h>
@@ -19,6 +20,10 @@ PeerTableModel::PeerTableModel(interfaces::Node& node, QObject* parent) :
     m_node(node),
     timer(nullptr)
 {
+    if (Reliquiae::active()) {
+        columns[NetNodeId] = tr("ID");
+        columns << tr("Transport") << tr("PQ") << tr("Identity");
+    }
     // set up timer for auto refresh
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &PeerTableModel::refresh);
@@ -40,7 +45,8 @@ void PeerTableModel::startAutoRefresh()
 
 void PeerTableModel::stopAutoRefresh()
 {
-    timer->stop();
+    // Protection and Information share this snapshot even when Peers is hidden.
+    if (!Reliquiae::active()) timer->stop();
 }
 
 int PeerTableModel::rowCount(const QModelIndex& parent) const
@@ -59,16 +65,40 @@ int PeerTableModel::columnCount(const QModelIndex& parent) const
     return columns.length();
 }
 
+bool PeerTableModel::ready(const CNodeStats& peer)
+{
+    return peer.nVersion != 0 && peer.transport_protocol_type != "detecting";
+}
+
+QString PeerTableModel::identity(const CNodeStats& peer)
+{
+    if (!ready(peer)) return tr("Pending");
+    return peer.pq_verified ? tr("Verified") : tr("None");
+}
+
+QString PeerTableModel::sessionColumn(const CNodeStats& peer, int column)
+{
+    if (column == Identity) return identity(peer);
+    if (!ready(peer)) return tr("Pending");
+    if (column == PQ) return peer.pq ? tr("Yes") : tr("No");
+    return peer.transport_protocol_type.empty() ? tr("Unknown") : QString::fromStdString(peer.transport_protocol_type);
+}
+
 QVariant PeerTableModel::data(const QModelIndex& index, int role) const
 {
     if(!index.isValid())
         return QVariant();
 
-    CNodeCombinedStats *rec = static_cast<CNodeCombinedStats*>(index.internalPointer());
+    if (index.row() < 0 || index.row() >= m_peers_data.size()) return {};
+    auto* rec = const_cast<CNodeCombinedStats*>(&m_peers_data.at(index.row()));
 
     const auto column = static_cast<ColumnIndex>(index.column());
     if (role == Qt::DisplayRole) {
         switch (column) {
+        case Transport:
+        case PQ:
+        case Identity:
+            return sessionColumn(rec->nodeStats, column);
         case NetNodeId:
             return (qint64)rec->nodeStats.nodeid;
         case Address:
@@ -93,12 +123,17 @@ QVariant PeerTableModel::data(const QModelIndex& index, int role) const
             return QString::fromStdString(rec->nodeStats.cleanSubVer);
         } // no default case, so the compiler can warn about missing cases
         assert(false);
+    } else if (role == Qt::ForegroundRole && column == Identity && ready(rec->nodeStats) && rec->nodeStats.pq_verified) {
+        return Reliquiae::success();
     } else if (role == Qt::TextAlignmentRole) {
         switch (column) {
         case NetNodeId:
             return QVariant(Qt::AlignRight | Qt::AlignVCenter);
         case Address:
             return {};
+        case Transport:
+        case PQ:
+        case Identity:
         case Direction:
         case ConnectionType:
         case Network:
@@ -143,7 +178,7 @@ QModelIndex PeerTableModel::index(int row, int column, const QModelIndex& parent
     Q_UNUSED(parent);
 
     if (0 <= row && row < rowCount() && 0 <= column && column < columnCount()) {
-        return createIndex(row, column, const_cast<CNodeCombinedStats*>(&m_peers_data[row]));
+        return createIndex(row, column);
     }
 
     return QModelIndex();
@@ -152,7 +187,7 @@ QModelIndex PeerTableModel::index(int row, int column, const QModelIndex& parent
 void PeerTableModel::refresh()
 {
     interfaces::Node::NodesStats nodes_stats;
-    m_node.getNodesStats(nodes_stats);
+    m_available = m_node.getNodesStats(nodes_stats);
     decltype(m_peers_data) new_peers_data;
     new_peers_data.reserve(nodes_stats.size());
     for (const auto& node_stats : nodes_stats) {

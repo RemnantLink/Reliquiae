@@ -25,6 +25,7 @@ public:
     ~TransactionDescDialog();
 
 private:
+    void setupDetails(const QModelIndex& idx);
     Ui::TransactionDescDialog *ui;
 };
 

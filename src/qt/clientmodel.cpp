@@ -9,6 +9,7 @@
 #include <qt/guiutil.h>
 #include <qt/peertablemodel.h>
 #include <qt/peertablesortproxy.h>
+#include <qt/reliquiaestyle.h>
 
 #include <clientversion.h>
 #include <interfaces/handler.h>
@@ -25,6 +26,7 @@
 #include <functional>
 
 #include <QDebug>
+#include <QPointer>
 #include <QThread>
 #include <QTimer>
 
@@ -59,6 +61,8 @@ ClientModel::ClientModel(interfaces::Node& node, OptionsModel *_optionsModel, QO
     connect(m_thread, &QThread::finished, timer, &QObject::deleteLater);
     connect(m_thread, &QThread::started, [timer] { timer->start(); });
     // move timer to thread so that polling doesn't disturb main event loop
+    m_worker = timer;
+    if (Reliquiae::active()) peerTableModel->startAutoRefresh();
     timer->moveToThread(m_thread);
     m_thread->start();
     QTimer::singleShot(0, timer, []() {
@@ -74,6 +78,16 @@ ClientModel::~ClientModel()
 
     m_thread->quit();
     m_thread->wait();
+}
+
+void ClientModel::requestSnapshot(QObject* recipient, std::function<std::function<void()>(interfaces::Node&)> read)
+{
+    QMetaObject::invokeMethod(m_worker, [this, guard = QPointer<QObject>(recipient), read = std::move(read)] {
+        auto apply = read(m_node);
+        QMetaObject::invokeMethod(this, [guard, apply = std::move(apply)] {
+            if (guard) apply();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 int ClientModel::getNumConnections(unsigned int flags) const
@@ -120,14 +134,14 @@ int64_t ClientModel::getHeaderTipTime() const
 
 std::optional<ClientModel::PeerProtection> ClientModel::peerProtection() const
 {
-    interfaces::Node::NodesStats stats;
-    if (!m_node.getNodesStats(stats)) return std::nullopt;
+    if (!peerTableModel->available()) return std::nullopt;
     PeerProtection result;
-    for (const auto& entry : stats) {
-        const auto& peer = std::get<0>(entry);
+    for (int i = 0; i < peerTableModel->rowCount(); ++i) {
+        const auto& peer = peerTableModel->index(i, 0).data(PeerTableModel::StatsRole).value<CNodeCombinedStats*>()->nodeStats;
+        if (peer.fInbound) ++result.inbound;
         ++result.peers;
         if (peer.pq) ++result.pq;
-        if (!peer.nVersion || peer.transport_protocol_type == "detecting") {
+        if (!PeerTableModel::ready(peer)) {
             ++result.pending;
         } else if (peer.pq_verified) {
             ++result.verified;

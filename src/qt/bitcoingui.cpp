@@ -28,10 +28,12 @@
 #include <qt/overviewpage.h>
 #include <qt/recentrequeststablemodel.h>
 #include <qt/sendcoinsdialog.h>
+#include <qt/transactiondescdialog.h>
+#include <qt/transactiontablemodel.h>
+#include <qt/transactionrecord.h>
 #include <key_io.h>
 #include <outputtype.h>
 #include <QLineEdit>
-#include <QPushButton>
 #endif // ENABLE_WALLET
 
 #ifdef Q_OS_MAC
@@ -63,6 +65,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QScreen>
 #include <QSettings>
 #include <QShortcut>
@@ -72,6 +75,8 @@
 #include <QStyle>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QTableView>
+#include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrlQuery>
@@ -161,6 +166,11 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
                 node_menu->addActions(appMenuBar->actions());
             }
             layout->insertWidget(0, Reliquiae::header(true, node_menu));
+            auto* tabs = rpcConsole->findChild<QTabWidget*>("tabWidget");
+            auto* wallet = new QPushButton(tr("Wallet"), tabs);
+            wallet->setObjectName("backToWallet");
+            wallet->setIcon(Reliquiae::icon(Reliquiae::Symbol::Overview));
+            connect(wallet, &QPushButton::clicked, this, [this] { GUIUtil::bringToFront(this); });
         }
     }
 
@@ -1770,12 +1780,33 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
             }, [] { return QApplication::activeModalWidget(); }});
         }
         steps->push_back({"transactions", [this] { gotoHistoryPage(); }, main});
+        if (demo) {
+            steps->push_back({"transaction-detail", [this] {
+                auto* view = walletFrame->currentWalletView();
+                auto* table = view ? view->findChild<QTableView*>("transactionView") : nullptr;
+                if (!table) return;
+                for (int i = 0; i < table->model()->rowCount(); ++i) {
+                    const auto idx = table->model()->index(i, 0);
+                    if (idx.data(TransactionTableModel::TypeRole).toInt() != TransactionRecord::SendToAddress) continue;
+                    auto* dialog = new TransactionDescDialog(idx, view);
+                    dialog->setAttribute(Qt::WA_DeleteOnClose);
+                    dialog->show();
+                    return;
+                }
+            }, [] { return QApplication::activeModalWidget(); }});
+        }
     }
 #endif
     steps->push_back({"node-information", [this] { showDebugWindow(); rpcConsole->setTabFocus(RPCConsole::TabTypes::INFO); }, node});
     steps->push_back({"node-console", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::CONSOLE); }, node});
     steps->push_back({"node-traffic", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::GRAPH); }, node});
-    steps->push_back({"node-peers", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::PEERS); }, node});
+    steps->push_back({"node-peers", [this] {
+        rpcConsole->setTabFocus(RPCConsole::TabTypes::PEERS);
+        if (auto* table = rpcConsole->findChild<QTableView*>("peerWidget")) table->selectRow(0);
+    }, node});
+    if (Reliquiae::active()) {
+        steps->push_back({"node-federation", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::FEDERATION); }, node});
+    }
     const bool compact = qEnvironmentVariableIsSet("RELIQUIAE_QT_COMPACT");
     const QSize target = compact ? QSize(1024, 700) : QSize(1280, 800);
     resize(Reliquiae::active() ? target : QSize(1100, 720));
@@ -1791,14 +1822,15 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
             const QString path = dir + "/" + (*steps)[i].name + ".png";
             auto* widget = (*steps)[i].target();
             const bool modal = (*steps)[i].name == "send-confirm" || (*steps)[i].name == "receive-address";
-            if (!widget || (modal && widget->objectName() != ((*steps)[i].name == "send-confirm" ? "confirmPayment" : "ReceiveRequestDialog"))) {
+            const bool detail = (*steps)[i].name == "transaction-detail";
+            if (!widget || (detail && widget->objectName() != "transactionDetail") || (modal && widget->objectName() != ((*steps)[i].name == "send-confirm" ? "confirmPayment" : "ReceiveRequestDialog"))) {
                 qWarning() << "missing payment dialog:" << path;
             } else if (Reliquiae::active() && !widget->windowTitle().endsWith(Reliquiae::SUFFIX)) {
                 qWarning() << "missing test network suffix:" << path;
-            } else if (modal) {
+            } else if (modal || detail) {
                 auto* address = widget->findChild<QLabel*>((*steps)[i].name == "send-confirm" ? "reviewAddress" : "address_content");
-                if (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
-                    address->width() < address->fontMetrics().horizontalAdvance(address->text())) {
+                if (modal && (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
+                    address->width() < address->fontMetrics().horizontalAdvance(address->text()))) {
                     qWarning() << "incomplete payment address:" << path;
                     widget->close();
                     Q_EMIT quitRequested();

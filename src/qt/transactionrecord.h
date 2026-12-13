@@ -64,7 +64,9 @@ public:
     /** Current block hash (to know whether cached status is still valid) */
     uint256 m_cur_block_hash{};
 
-    bool needsUpdate;
+    uint256 confirmed_block_hash{};
+    int block_height{-1};
+    bool needsUpdate{true};
 };
 
 /** UI model for a transaction. A core transaction can be represented by multiple UI transactions if it has
@@ -136,6 +138,7 @@ public:
     // The first row for each asset carries the net activity, including fees.
     std::optional<CAmount> activity_amount;
     int activity_outputs{0};
+    bool folded_fee{false};
 
     /** Return the unique identifier for this transaction (part) */
     QString getTxHash() const;

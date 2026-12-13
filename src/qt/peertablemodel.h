@@ -44,6 +44,10 @@ public:
     ~PeerTableModel();
     void startAutoRefresh();
     void stopAutoRefresh();
+    bool available() const { return m_available; }
+    static bool ready(const CNodeStats& peer);
+    static QString identity(const CNodeStats& peer);
+    static QString sessionColumn(const CNodeStats& peer, int column);
 
     enum ColumnIndex {
         NetNodeId = 0,
@@ -54,7 +58,10 @@ public:
         Ping,
         Sent,
         Received,
-        Subversion
+        Subversion,
+        Transport,
+        PQ,
+        Identity
     };
 
     enum {
@@ -78,7 +85,8 @@ private:
     //! Internal peer data structure.
     QList<CNodeCombinedStats> m_peers_data{};
     interfaces::Node& m_node;
-    const QStringList columns{
+    bool m_available{false};
+    QStringList columns{
         /*: Title of Peers Table column which contains a
             unique number used to identify a connection. */
         tr("Peer"),

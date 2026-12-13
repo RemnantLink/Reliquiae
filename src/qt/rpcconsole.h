@@ -16,6 +16,9 @@
 #include <QWidget>
 
 class ClientModel;
+class FederationTab;
+class QLabel;
+class QPushButton;
 class PlatformStyle;
 class RPCTimerInterface;
 class WalletModel;
@@ -64,10 +67,11 @@ public:
         INFO,
         CONSOLE,
         GRAPH,
-        PEERS
+        PEERS,
+        FEDERATION
     };
 
-    std::vector<TabTypes> tabs() const { return {TabTypes::INFO, TabTypes::CONSOLE, TabTypes::GRAPH, TabTypes::PEERS}; }
+    std::vector<TabTypes> tabs() const;
 
     QString tabTitle(TabTypes tab_type) const;
     QKeySequence tabShortcut(TabTypes tab_type) const;
@@ -139,6 +143,14 @@ private:
             ban_for{tr("Ban for")}, na{tr("N/A")}, unknown{tr("Unknown")};
     } const ts;
 
+    void setupNodeTabs();
+    void setupPeers();
+    void refreshFederation();
+    void updateSession(const CNodeStats& peer);
+    FederationTab* m_federation{nullptr};
+    QLabel *m_threshold, *m_roster, *m_tip_signers, *m_certificate, *m_sync, *m_pq, *m_verified, *m_sessions;
+    QLabel *m_identity, *m_commitment, *m_endpoint;
+    QPushButton* m_copy_identity;
     void startExecutor();
     void setTrafficGraphRange(int mins);
 

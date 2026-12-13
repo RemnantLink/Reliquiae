@@ -130,6 +130,15 @@ public:
                 repolish(tabs);
                 repolish(tabs->tabBar());
             }
+            // Native corner widgets follow the platform's shorter tab height.
+            // Center the wallet action on the same baseline as the custom tabs.
+            if (auto* back = tabs->findChild<QPushButton*>("backToWallet", Qt::FindDirectChildrenOnly)) {
+                const int width = back->sizeHint().width();
+                const int x = tabs->width() - m.side - width;
+                back->setVisible(x > tabs->tabBar()->sizeHint().width() + m.gap);
+                back->setGeometry(x, (m.navigation - m.control) / 2, width, m.control);
+                back->raise();
+            }
         } else if (auto* toolbar = qobject_cast<QToolBar*>(widget)) {
             const bool compact = m.control == 36;
             if (toolbar->property("compact") != QVariant(compact)) {
@@ -299,6 +308,20 @@ bool active()
     return QCoreApplication::applicationName() == "Reliquiae";
 }
 
+QString abbreviated(const QString& value)
+{
+    return value.size() > 25 ? QString(value.left(12) + "…" + value.right(10)) : value;
+}
+
+QString signerSlots(int bitmap)
+{
+    QStringList numbers;
+    for (int i = 0; i < 4; ++i) {
+        if (bitmap & (1 << i)) numbers << QString::number(i);
+    }
+    return numbers.join(", ");
+}
+
 QString productName()
 {
     return active() ? "Reliquiae" : PACKAGE_NAME;
@@ -405,7 +428,7 @@ QVBoxLayout* paymentSheet(QDialog* dialog, const QString& heading, bool receive)
     auto* row = new QHBoxLayout;
     row->setSpacing(10);
     auto* arrow = new QLabel;
-    arrow->setPixmap(icon(receive ? Symbol::Receive : Symbol::Send, accent()).pixmap(22));
+    arrow->setPixmap(icon(dialog->objectName() == "transactionDetail" ? Symbol::Transactions : receive ? Symbol::Receive : Symbol::Send, accent()).pixmap(22));
     arrow->setFixedWidth(22);
     row->addWidget(arrow);
     row->addWidget(label(heading, "dialogTitle"), 1);

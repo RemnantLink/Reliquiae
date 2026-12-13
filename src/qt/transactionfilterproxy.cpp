@@ -31,6 +31,7 @@ bool TransactionFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &
         return false;
 
     int type = index.data(TransactionTableModel::TypeRole).toInt();
+    if (type == TransactionRecord::Fee && typeFilter == ALL_TYPES && index.data(TransactionTableModel::FoldedFeeRole).toBool()) return false;
     if (!(TYPE(type) & typeFilter))
         return false;
 
@@ -53,7 +54,7 @@ bool TransactionFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &
         return false;
     }
 
-    qint64 amount = llabs(index.data(TransactionTableModel::AmountRole).toLongLong());
+    qint64 amount = llabs(index.data(TransactionTableModel::HistoryAmountRole).toLongLong());
     if (amount < minAmount)
         return false;
 

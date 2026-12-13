@@ -9,6 +9,7 @@
 #include <QDateTime>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <sync.h>
@@ -61,7 +62,11 @@ public:
 
     //! Return number of connections, default is in- and outbound (total)
     int getNumConnections(unsigned int flags = CONNECTIONS_ALL) const;
+    //! Run a read on the node thread, then deliver its result on the GUI
+    //! thread only while the recipient is alive.
+    void requestSnapshot(QObject* recipient, std::function<std::function<void()>(interfaces::Node&)> read);
     struct PeerProtection {
+        int inbound{0};
         int peers{0};
         int pending{0};
         int pq{0};
@@ -111,6 +116,7 @@ private:
 
     //! A thread to interact with m_node asynchronously
     QThread* const m_thread;
+    QObject* m_worker{nullptr};
 
     void subscribeToCoreSignals();
     void unsubscribeFromCoreSignals();
