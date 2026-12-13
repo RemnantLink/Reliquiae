@@ -216,6 +216,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "getnewblockhex", 0, "min_tx_age" },
     { "getnewblockhex", 1, "proposed_parameters" },
     { "getnewblockhex", 2, "commit_data" },
+    { "combinepqblock", 1, "shares" },
     { "testproposedblock", 1, "acceptnonstd" },
     { "issueasset", 0, "assetamount" },
     { "issueasset", 1, "tokenamount" },
