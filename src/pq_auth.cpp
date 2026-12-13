@@ -138,8 +138,11 @@ bool AuthPolicy::Check(const uint256& transcript, uint8_t role, Span<const uint8
     const auto keys = proof.first(PUBLIC_SIZE);
     const auto id = Identity(keys);
     const bool listed = members.count(id);
-    if (id == identity || (member && !listed) || (!pins.empty() && !pins.count(id))) return false;
-    const bool trusted = listed || pins.count(id);
+    const bool pinned = pins.count(id);
+    if (id == identity) return false;
+    // Members accept the roster plus operator pins; other nodes with pins accept only those pins.
+    if (member ? !(listed || pinned) : (!pins.empty() && !pinned)) return false;
+    const bool trusted = listed || pinned;
     if (require && !trusted) return false;
     const auto digest = Digest(transcript, roster, role, keys);
     if (!XOnlyPubKey{keys.first(32)}.VerifySchnorr(digest, proof.subspan(PUBLIC_SIZE, 64)) ||
