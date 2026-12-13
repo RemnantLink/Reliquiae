@@ -9,9 +9,18 @@
 #include <interfaces/node.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/clientmodel.h>
+#include <qt/coincontroldialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
 #include <qt/qvalidatedlineedit.h>
+#include <qt/qrimagewidget.h>
+#include <qt/reliquiaestyle.h>
+#include <wallet/coincontrol.h>
+#include <consensus/validation.h>
+#include <QComboBox>
+#include <QClipboard>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
 #include <qt/transactiontablemodel.h>
@@ -231,6 +240,10 @@ void TestGUI(interfaces::Node& node)
     // Check Request Payment button
     ReceiveCoinsDialog receiveCoinsDialog(platformStyle.get());
     receiveCoinsDialog.setModel(&walletModel);
+    auto* address_type = receiveCoinsDialog.findChild<QComboBox*>("addressType");
+    QCOMPARE(address_type->count(), 4);
+    QVERIFY(address_type->itemText(3).contains("Taproot"));
+    QVERIFY(!walletModel.wallet().hybridEnabled());
     RecentRequestsTableModel* requestTableModel = walletModel.getRecentRequestsTableModel();
 
     // Label input
@@ -330,4 +343,182 @@ void WalletTests::walletTests()
     }
 #endif
     TestGUI(m_node);
+}
+
+void WalletTests::hybridWalletPages()
+{
+    TestingSetup test{CBaseChainParams::PQTEST, "", {"-keypool=8"}};
+    ::policyAsset = Params().GetConsensus().pegged_asset;
+    auto loader = interfaces::MakeWalletLoader(*test.m_node.chain, *test.m_node.args);
+    test.m_node.wallet_loader = loader.get();
+    m_node.setContext(&test.m_node);
+    auto& context = *loader->context();
+    const auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), "", gArgs, CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    wallet->m_default_address_type = OutputType::BECH32M;
+    wallet->m_fallback_fee = CFeeRate(20000);
+    auto adapter = interfaces::MakeWallet(context, wallet);
+    QVERIFY(!adapter->hybridEnabled());
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->SetupDescriptorScriptPubKeyMans();
+        wallet->SetLastBlockProcessed(0, Params().HashGenesisBlock());
+        CTxDestination dest;
+        QVERIFY(adapter->getNewDestination(OutputType::BECH32M, "Funding", dest));
+        CMutableTransaction funding;
+        funding.vin.emplace_back(COutPoint(uint256::ONE, 0));
+        funding.vout.emplace_back(::policyAsset, 5 * COIN, GetScriptForDestination(dest));
+        QVERIFY(wallet->AddToWallet(MakeTransactionRef(funding), wallet::TxStateConfirmed{Params().HashGenesisBlock(), 0, 1}));
+    }
+    QVERIFY(adapter->hybridEnabled());
+    QVERIFY(!adapter->taprootEnabled());
+
+    // Exercise the same page gates as BitcoinApplication without using desktop settings.
+    struct Settings {
+        QTemporaryDir path;
+        QString app{qApp->applicationName()};
+        QSettings::Format format{QSettings::defaultFormat()};
+        Settings()
+        {
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, path.path());
+            qApp->setApplicationName("Reliquiae");
+        }
+        ~Settings()
+        {
+            qApp->setApplicationName(app);
+            QSettings::setDefaultFormat(format);
+        }
+    } settings;
+    std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
+    OptionsModel options;
+    ClientModel client(m_node, &options);
+    WalletModel model(std::move(adapter), client, style.get());
+    OverviewPage overview(style.get());
+    overview.setWalletModel(&model);
+    QCOMPARE(overview.findChild<QLabel*>("transport")->text(), QString("Unknown"));
+    overview.setClientModel(&client);
+    QCOMPARE(overview.findChild<QLabel*>("spendPolicy")->text(), QString("Post-quantum hybrid"));
+    QCOMPARE(overview.findChild<QLabel*>("blockPolicy")->text(), QString("Hybrid · 3 of 4"));
+    QCOMPARE(overview.findChild<QLabel*>("identities")->text(), QString("No peers"));
+    auto* balance = overview.findChild<QLabel*>("labelBalance");
+    QVERIFY(balance->text().contains("5.00000000"));
+    overview.setPrivacy(true);
+    QVERIFY(!balance->text().contains("5.00000000"));
+    overview.setPrivacy(false);
+    QVERIFY(balance->text().contains("5.00000000"));
+
+    ReceiveCoinsDialog receive(style.get());
+    receive.setModel(&model);
+    auto* type = receive.findChild<QComboBox*>("addressType");
+    QCOMPARE(type->count(), 1);
+    QCOMPARE(type->currentData().toInt(), int(OutputType::BECH32M));
+    QCOMPARE(type->currentText(), QString("Hybrid (Schnorr + ML-DSA-65)"));
+    QCOMPARE(type->toolTip(), QString("pqh · v3 · Bech32m"));
+    receive.findChild<QLineEdit*>("reqLabel")->setText("Lab transfer");
+    receive.findChild<QPushButton*>("receiveButton")->click();
+    auto* dialog = receive.findChild<ReceiveRequestDialog*>();
+    QVERIFY(dialog);
+    auto* requests = model.getRecentRequestsTableModel();
+    QCOMPARE(requests->rowCount({}), 1);
+    const auto address = requests->entry(0).recipient.address;
+    QVERIFY(RecentRequestsTableModel::isHybridAddress(address));
+    QVERIFY(!RecentRequestsTableModel::isHybridAddress(address.left(20)));
+    QCOMPARE(requests->index(0, RecentRequestsTableModel::Type).data().toString(), QString("Hybrid v3"));
+    QCOMPARE(dialog->findChild<QLabel*>("address_content")->text(), address);
+    QCOMPARE(dialog->findChild<QLabel*>("label_content")->text(), QString("Lab transfer"));
+#ifdef USE_QRCODE
+    QRImageWidget expected;
+    expected.setFixedSize(164, 164);
+    QVERIFY(expected.setQR(address));
+    QCOMPARE(dialog->findChild<QRImageWidget*>("qr_code")->exportImage(), expected.exportImage());
+#endif
+    if (qApp->platformName() == "offscreen") {
+        dialog->findChild<QPushButton*>("btnCopyAddress")->click();
+        QCOMPARE(qApp->clipboard()->text(), address);
+    }
+    dialog->reject();
+
+    SendCoinsRecipient recipient(address, "Lab transfer", COIN, {});
+    QList<SendAssetsRecipient> recipients{SendAssetsRecipient(recipient)};
+    wallet::CCoinControl control;
+    control.m_feerate = CFeeRate(20000);
+    auto preview = model.previewPayment(recipients, control);
+    QVERIFY(preview);
+    QCOMPARE(preview->vsize, 1596U);
+    QVERIFY(!preview->signed_hybrid);
+    WalletModelTransaction tx(recipients);
+    wallet::BlindDetails blind;
+    QCOMPARE(model.prepareTransaction(tx, &blind, control).status, WalletModel::OK);
+    const auto payment = tx.payment(model.wallet());
+    QVERIFY(payment.signed_hybrid && payment.change);
+    QCOMPARE(GetTransactionWeight(*tx.getWtx()), int64_t{6383});
+    QCOMPARE(payment.witness_bytes, size_t{5369});
+    QCOMPARE(payment.vsize, preview->vsize);
+    QCOMPARE(payment.fee, CAmount{31920});
+    QCOMPARE(valueFor(payment.total, ::policyAsset), COIN + 31920);
+
+    recipients.front().fSubtractFeeFromAmount = true;
+    const auto subtract = model.previewPayment(recipients, control);
+    QVERIFY(subtract);
+    QCOMPARE(valueFor(subtract->total, ::policyAsset), COIN);
+    recipients.front().asset_amount = 5 * COIN;
+    const auto exact = model.previewPayment(recipients, control);
+    QVERIFY(exact && !exact->change);
+    QCOMPARE(exact->vsize, 1518U);
+    QCOMPARE(valueFor(exact->total, ::policyAsset), 5 * COIN);
+
+    SendCoinsDialog send(style.get());
+    send.setModel(&model);
+    send.pasteEntry(recipient);
+    control.Select(tx.getWtx()->vin[0].prevout);
+    CoinControlDialog::updateLabels(control, &model, &send);
+    QVERIFY(send.findChild<QLabel*>("labelCoinControlBytes")->text().endsWith("1596"));
+    send.setPrivacy(true);
+    QVERIFY(!send.findChild<QLabel*>("labelBalance")->text().contains("5.00000000"));
+    send.setPrivacy(false);
+    QTRY_VERIFY(send.findChild<QLabel*>("feeValue")->text().contains("0.00031920"));
+    bool reviewed{false};
+    QTimer::singleShot(0, &send, [&] {
+        auto* review = send.findChild<QDialog*>("confirmPayment");
+        if (!review) return;
+        QString text;
+        for (auto* field : review->findChildren<QLabel*>()) text += field->text();
+        auto* cancel = review->findChild<QPushButton*>("cancelPayment");
+        const auto* destination = review->findChild<QLabel*>("reviewAddress");
+        reviewed = destination && destination->height() >= destination->fontMetrics().height() &&
+            destination->width() >= destination->fontMetrics().horizontalAdvance(address) &&
+            cancel && cancel->isDefault() && text.contains(address) &&
+            text.contains("Both signatures will be made") && text.contains("1.00031920") &&
+            text.contains(QLocale().toString(1596) + " vB");
+        for (auto* button : review->findChildren<QPushButton*>()) {
+            if (button->property("primary").toBool() && button->isEnabled()) reviewed = false;
+        }
+        review->reject();
+    });
+    send.findChild<QPushButton*>("sendButton")->click();
+    QVERIFY(reviewed);
+    QCOMPARE(model.getTransactionTableModel()->rowCount({}), 1);
+
+    // Clearing or removing the first recipient must leave Add recipient usable.
+    send.addEntry();
+    auto* entries = send.findChild<QVBoxLayout*>("entries");
+    QCOMPARE(entries->count(), 2);
+    auto* first = qobject_cast<SendCoinsEntry*>(entries->itemAt(0)->widget());
+    first->removeEntry(first);
+    QCOMPARE(entries->count(), 1);
+    send.clear();
+    QCOMPARE(send.findChild<QLabel*>("paymentTotal")->text(), QString("Unavailable"));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    send.findChild<QPushButton*>("addButton")->click();
+    QCOMPARE(entries->count(), 2);
+
+    CMutableTransaction unresolved(*tx.getWtx());
+    unresolved.vin[0].prevout.hash.SetNull();
+    tx.setWtx(MakeTransactionRef(unresolved));
+    QVERIFY(tx.payment(model.wallet()).inputs == WalletModelTransaction::Payment::Inputs::Unknown);
+    unresolved.vin[0].m_is_pegin = true;
+    tx.setWtx(MakeTransactionRef(unresolved));
+    QVERIFY(tx.payment(model.wallet()).inputs == WalletModelTransaction::Payment::Inputs::Peg);
 }

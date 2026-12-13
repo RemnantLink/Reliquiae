@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Capture the eight Qt pages on a disposable pqtest devnet (macOS)."""
+"""Capture Qt wallet pages, dialogs and node tabs on a disposable pqtest devnet (macOS)."""
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -18,12 +18,12 @@ import devnet
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / '.tmp/build-qt/src'
-OUTPUT = ROOT / 'doc/reliquiae-qt/phase1'
-PAGES = ('overview', 'send', 'receive', 'transactions', 'node-information',
+OUTPUT = ROOT / '.tmp/phase2'
+PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'node-information',
          'node-console', 'node-traffic', 'node-peers')
 
 
-def capture(run, peer, theme, compact):
+def capture(run, peer, payee, theme, compact):
     size = (1024, 700) if compact else (1280, 800)
     work = run / (theme + ('-compact' if compact else ''))
     shots = work / 'shots'
@@ -32,7 +32,7 @@ def capture(run, peer, theme, compact):
     wallet = data / devnet.CHAIN / 'wallets/Lab wallet'
     wallet.mkdir(parents=True)
     shutil.copyfile(run / 'payer.dat', wallet / 'wallet.dat')
-    env = dict(os.environ, TMPDIR=str(work), QT_QPA_PLATFORM='offscreen',
+    env = dict(os.environ, TMPDIR=str(work), QT_QPA_PLATFORM='offscreen', RELIQUIAE_QT_PAYEE=payee,
                RELIQUIAE_QT_SCREENSHOT_DIR=str(shots), RELIQUIAE_QT_THEME=theme)
     env.pop('RELIQUIAE_QT_COMPACT', None)
     if compact:
@@ -60,7 +60,11 @@ def capture(run, peer, theme, compact):
 
 
 def main():
-    run = Path(tempfile.mkdtemp(dir=ROOT / '.tmp', prefix='qt-'))
+    # Keep every process's data, settings, logs and images outside protected
+    # folders. Expose the disposable run in the worktree via a unique link.
+    run = Path(tempfile.mkdtemp(dir='/tmp', prefix='rlq-qt-')).resolve()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    (ROOT / '.tmp' / run.name).symlink_to(run, target_is_directory=True)
     print(run, flush=True)
     marker = run / 'INCOMPLETE'
     marker.touch()
@@ -81,9 +85,26 @@ def main():
         command('demo')
         nodes = json.loads((data / 'devnet.json').read_text())['nodes']
         relay = next(n for n in nodes if n['role'] == 'relay')
-        devnet.rpc_for(relay).call('backupwallet', str(run / 'payer.dat'), wallet='payer')
+        rpc = devnet.rpc_for(relay)
+        payee = rpc.call('getnewaddress', wallet='payee')
+        for tx in rpc.call('listtransactions', wallet='payer'):
+            if tx.get('category') == 'send' and tx.get('address'):
+                rpc.call('setlabel', tx['address'], 'Test node 02', wallet='payer')
+            if tx.get('category') == 'generate' and tx.get('address'):
+                rpc.call('setlabel', tx['address'], 'Devnet funding', wallet='payer')
+        # Give the activity list real labelled incoming payments as well.
+        payments = []
+        for label in ('Test node 01', 'Lab transfer', 'Devnet faucet', 'Relay test'):
+            dest = rpc.call('getnewaddress', label, wallet='payer')
+            payments.append(rpc.call('sendtoaddress', wallet='payee',
+                                     named={'address': dest, 'amount': 0.1, 'fee_rate': 2}))
+        # A restored wallet knows the transactions before its node has their
+        # mempool entries. Wait for a block so all four views start in sync.
+        devnet.wait_until(lambda: all(rpc.call('gettransaction', txid, wallet='payer').get('confirmations', 0) > 0
+                                      for txid in payments), 'incoming payment confirmations', 60)
+        rpc.call('backupwallet', str(run / 'payer.dat'), wallet='payer')
         with ThreadPoolExecutor(max_workers=4) as pool:
-            jobs = [pool.submit(capture, run, relay['listen'], theme, compact)
+            jobs = [pool.submit(capture, run, relay['listen'], payee, theme, compact)
                     for theme in ('light', 'dark') for compact in (False, True)]
             files = [pair for job in jobs for pair in job.result()]
     finally:
