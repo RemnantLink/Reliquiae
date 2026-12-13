@@ -90,6 +90,17 @@ class HybridWalletTest(BitcoinTestFramework):
         node.unloadwallet('restored')
         node.loadwallet('restored')
         restored = node.get_wallet_rpc('restored')
+        assert_equal(restored.getwalletinfo()['unlocked_until'], 0)
+        new_receive = restored.getnewaddress()  # cached while locked
+        encrypted_backup = str(Path(self.options.tmpdir) / 'encrypted.sqlite')
+        restored.backupwallet(encrypted_backup)
+        node.unloadwallet('restored')
+        node.restorewallet('encrypted-copy', encrypted_backup)
+        restored = node.get_wallet_rpc('encrypted-copy')
+        assert_equal(restored.getwalletinfo()['unlocked_until'], 0)
+        assert restored.getaddressinfo(new_receive)['ismine']
+        assert restored.getaddressinfo(first)['ismine']
+        assert_raises_rpc_error(-14, 'incorrect', restored.walletpassphrase, 'incorrect', 60)
         restored.walletpassphrase('rotated-test', 60)
         fee3 = confirm(restored.sendtoaddress(address=bob.getnewaddress(), amount=40, fee_rate=2), inputs=2)
         assert_equal(restored.getbalance()['bitcoin'], balance - 40 - fee3)

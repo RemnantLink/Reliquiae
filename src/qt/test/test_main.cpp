@@ -22,6 +22,8 @@
 
 #include <QApplication>
 #include <QObject>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QTest>
 #include <functional>
 
@@ -82,6 +84,10 @@ int main(int argc, char* argv[])
 
     // Don't remove this, it's needed to access
     // QApplication:: and QCoreApplication:: in the tests
+    QTemporaryDir preferences;
+    if (!preferences.isValid()) return EXIT_FAILURE;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, preferences.path());
     BitcoinApplication app;
     app.setApplicationName("Elements-Qt-test");
     app.createNode(*init);

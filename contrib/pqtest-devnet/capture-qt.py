@@ -18,8 +18,9 @@ import devnet
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / '.tmp/build-qt/src'
-OUTPUT = ROOT / '.tmp/phase3'
+OUTPUT = ROOT / '.tmp/phase4'
 PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'transaction-detail',
+         'intro', 'sync', 'options-main', 'options-wallet', 'options-network', 'options-display', 'encrypt',
          'node-information',
          'node-console', 'node-traffic', 'node-peers', 'node-federation')
 
@@ -29,12 +30,18 @@ def capture(run, peer, identity, payee, theme, compact):
     work = run / (theme + ('-compact' if compact else ''))
     shots = work / 'shots'
     shots.mkdir(parents=True)
+    # Exercise the stored Display preferences in an isolated Qt profile.
+    preferences = shots / 'bitcoin.org/Reliquiae.ini'
+    preferences.parent.mkdir()
+    preferences.write_text(f'[General]\nappearance={theme}\nUseEmbeddedMonospacedFont=false\n'
+                           + ('pqrequireauth=true\n' if compact else ''))
     data = work / 'node'
     wallet = data / devnet.CHAIN / 'wallets/Lab wallet'
     wallet.mkdir(parents=True)
     shutil.copyfile(run / 'payer.dat', wallet / 'wallet.dat')
     env = dict(os.environ, TMPDIR=str(work), QT_QPA_PLATFORM='offscreen', RELIQUIAE_QT_PAYEE=payee,
-               RELIQUIAE_QT_SCREENSHOT_DIR=str(shots), RELIQUIAE_QT_THEME=theme)
+               RELIQUIAE_QT_SCREENSHOT_DIR=str(shots))
+    env.pop('RELIQUIAE_QT_THEME', None)
     env.pop('RELIQUIAE_QT_COMPACT', None)
     if compact:
         env['RELIQUIAE_QT_COMPACT'] = '1'
@@ -44,10 +51,17 @@ def capture(run, peer, identity, payee, theme, compact):
             '-validatepegin=0', '-fallbackfee=0.0002', '-printtoconsole=1']
     # Exercise both trust policies on fresh sessions. The compact views
     # deliberately leave this non-member relay unpinned.
-    if not compact:
+    if compact:
+        # The relay is unpinned, so a saved requirement would prevent sync.
+        # The override must win without overwriting the next launch's preference.
+        args.append('-pqrequireauth=0')
+    else:
         args.append('-pqpeer=' + identity)
     with (work / 'qt.log').open('w') as log:
         subprocess.run(args, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
+
+    if compact and 'pqrequireauth=true' not in preferences.read_text().splitlines():
+        raise RuntimeError('Startup override overwrote the GUI peer policy')
 
     # Decode after the owned process has exited. Publish only the original PNGs.
     verified = []

@@ -24,6 +24,7 @@ private Q_SLOTS:
     void walletTests();
     void hybridWalletPages();
     void certificateReorg();
+    void walletEncryption();
 };
 
 #endif // BITCOIN_QT_TEST_WALLETTESTS_H

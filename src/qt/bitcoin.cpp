@@ -46,10 +46,12 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QDialogButtonBox>
 #include <QLatin1String>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QThread>
 #include <QTimer>
@@ -574,6 +576,22 @@ int GuiMain(int argc, char* argv[])
     }
     if (!InitSettings()) {
         return EXIT_FAILURE;
+    }
+
+    // The disposable capture run supplies -datadir, bypassing the first-run
+    // picker. Exercise it before installing the network-wide theme.
+    if (app.platformName() == "offscreen" && !capture_dir.isEmpty() && Params().NetworkIDString() == CBaseChainParams::PQTEST &&
+        gArgs.IsArgSet("-datadir") && qEnvironmentVariableIsSet("RELIQUIAE_QT_PAYEE")) {
+        Intro intro(nullptr, Params().AssumedBlockchainSize(), Params().AssumedChainStateSize());
+        intro.setDataDirectory(GUIUtil::PathToQString(gArgs.GetDataDirBase()));
+        intro.resize(qEnvironmentVariableIsSet("RELIQUIAE_QT_COMPACT") ? QSize(1024, 700) : QSize(1280, 800));
+        QTimer::singleShot(500, &intro, [&] {
+            if (intro.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled()) {
+                intro.grab().save(capture_dir + "/intro.png");
+            }
+            intro.reject();
+        });
+        intro.exec();
     }
 
     QScopedPointer<const NetworkStyle> networkStyle(NetworkStyle::instantiate(Params().NetworkIDString()));

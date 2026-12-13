@@ -7,6 +7,7 @@
 
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
+#include <qt/askpassphrasedialog.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/clientmodel.h>
 #include <qt/coincontroldialog.h>
@@ -23,7 +24,9 @@
 #include <QComboBox>
 #include <QClipboard>
 #include <QSettings>
-#include <QTemporaryDir>
+#include <QScopeGuard>
+#include <QUuid>
+#include <QMessageBox>
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
 #include <qt/transactiontablemodel.h>
@@ -384,22 +387,9 @@ void WalletTests::hybridWalletPages()
     QVERIFY(!adapter->taprootEnabled());
 
     // Exercise the same page gates as BitcoinApplication without using desktop settings.
-    struct Settings {
-        QTemporaryDir path;
-        QString app{qApp->applicationName()};
-        QSettings::Format format{QSettings::defaultFormat()};
-        Settings()
-        {
-            QSettings::setDefaultFormat(QSettings::IniFormat);
-            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, path.path());
-            qApp->setApplicationName("Reliquiae");
-        }
-        ~Settings()
-        {
-            qApp->setApplicationName(app);
-            QSettings::setDefaultFormat(format);
-        }
-    } settings;
+    const auto name = qApp->applicationName();
+    const auto restore = qScopeGuard([&] { qApp->setApplicationName(name); });
+    qApp->setApplicationName("Reliquiae");
     std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
     OptionsModel options;
     ClientModel client(m_node, &options);
@@ -678,4 +668,99 @@ void WalletTests::certificateReorg()
     const auto federation = m_node.getFederation();
     QVERIFY(federation.blocks.front().certificate);
     QCOMPARE(federation.blocks.front().certificate->bitmap, uint8_t{7});
+}
+
+void WalletTests::walletEncryption()
+{
+    TestingSetup test{CBaseChainParams::PQTEST, "", {"-keypool=4"}};
+    ::policyAsset = Params().GetConsensus().pegged_asset;
+    auto loader = interfaces::MakeWalletLoader(*test.m_node.chain, *test.m_node.args);
+    test.m_node.wallet_loader = loader.get();
+    m_node.setContext(&test.m_node);
+    const auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), "Lab wallet", gArgs, CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->SetupDescriptorScriptPubKeyMans();
+        wallet->SetLastBlockProcessed(0, Params().HashGenesisBlock());
+    }
+    const auto name = qApp->applicationName();
+    const auto restore = qScopeGuard([&] { qApp->setApplicationName(name); });
+    qApp->setApplicationName("Reliquiae");
+    std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
+    OptionsModel options;
+    ClientModel client(m_node, &options);
+    WalletModel model(interfaces::MakeWallet(*loader->context(), wallet), client, style.get());
+    const QString secret = QUuid::createUuid().toString();
+    AskPassphraseDialog encrypt(AskPassphraseDialog::Encrypt, nullptr);
+    encrypt.setModel(&model);
+    encrypt.show();
+    auto* first = encrypt.findChild<QLineEdit*>("passEdit2");
+    auto* repeat = encrypt.findChild<QLineEdit*>("passEdit3");
+    auto* reveal = encrypt.findChild<QCheckBox*>("toggleShowPasswordButton");
+    auto* submit = encrypt.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+    auto* guidance = encrypt.findChild<QLabel*>("backupGuidance");
+    QVERIFY(guidance && guidance->text().contains("new backup"));
+    QVERIFY(guidance->text().contains("identity file stays unencrypted"));
+    QVERIFY(encrypt.windowTitle().endsWith(Reliquiae::SUFFIX));
+    QCOMPARE(submit->text(), QString("Encrypt wallet"));
+    QVERIFY(!submit->isEnabled());
+    QCOMPARE(first->echoMode(), QLineEdit::Password);
+    QTest::keyClick(first, Qt::Key_CapsLock);
+    QVERIFY(!encrypt.findChild<QLabel*>("capsLabel")->text().isEmpty());
+    QTest::keyClick(first, Qt::Key_CapsLock);
+    first->setText(secret);
+    repeat->setText("different");
+    QVERIFY(!submit->isEnabled());
+    reveal->click();
+    QCOMPARE(repeat->echoMode(), QLineEdit::Normal);
+    repeat->setText(secret);
+    QVERIFY(submit->isEnabled());
+    ConfirmMessage(nullptr, 0ms); // confirmation defaults to Cancel
+    submit->click();
+    QCOMPARE(model.getEncryptionStatus(), WalletModel::Unencrypted);
+    QVERIFY(first->text().isEmpty() && repeat->text().isEmpty());
+    QCOMPARE(first->echoMode(), QLineEdit::Password);
+
+    encrypt.show();
+    first->setText(secret);
+    repeat->setText(secret);
+    QString result;
+    QTimer::singleShot(0, [&] {
+        auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(confirm);
+        confirm->button(QMessageBox::Yes)->click();
+        ConfirmMessage(&result, 0ms);
+    });
+    submit->click();
+    QCOMPARE(encrypt.result(), int(QDialog::Accepted));
+    QVERIFY(result.contains("Backup Wallet"));
+    QCOMPARE(model.getEncryptionStatus(), WalletModel::Locked);
+    CTxDestination cached;
+    QVERIFY(model.wallet().getNewDestination(OutputType::BECH32M, "Cached", cached));
+
+    AskPassphraseDialog unlock(AskPassphraseDialog::Unlock, nullptr);
+    unlock.setModel(&model);
+    unlock.show();
+    auto* pass = unlock.findChild<QLineEdit*>("passEdit1");
+    QVERIFY(pass->isVisible());
+    QVERIFY(unlock.findChild<QLineEdit*>("passEdit2")->isHidden());
+    pass->setText("different");
+    ConfirmMessage(nullptr, 0ms);
+    unlock.accept();
+    QVERIFY(pass->text().isEmpty());
+    QCOMPARE(model.getEncryptionStatus(), WalletModel::Locked);
+    unlock.reject();
+    QVERIFY(!model.requestUnlock().isValid());
+    connect(&model, &WalletModel::requireUnlock, &unlock, [&] {
+        pass->setText(secret);
+        unlock.accept();
+    });
+    {
+        const auto context = model.requestUnlock();
+        QVERIFY(context.isValid());
+        QCOMPARE(model.getEncryptionStatus(), WalletModel::Unlocked);
+    }
+    QCOMPARE(model.getEncryptionStatus(), WalletModel::Locked);
 }

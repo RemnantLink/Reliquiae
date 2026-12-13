@@ -21,6 +21,7 @@
 #include <qt/utilitydialog.h>
 
 #ifdef ENABLE_WALLET
+#include <qt/askpassphrasedialog.h>
 #include <qt/walletcontroller.h>
 #include <qt/walletframe.h>
 #include <qt/walletmodel.h>
@@ -1754,6 +1755,35 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
         const auto payee = qEnvironmentVariable("RELIQUIAE_QT_PAYEE");
         const bool demo = Reliquiae::active() && qApp->platformName() == "offscreen" &&
             RecentRequestsTableModel::isHybridAddress(payee);
+        if (demo) {
+            // A small devnet finishes syncing before the wallet is visible.
+            // Replay an intermediate tip on a separate overlay only. Leave
+            // the node and its real synchronization samples untouched.
+            steps->push_back({"sync", [this] {
+                auto* replay = new ModalOverlay(true, centralWidget());
+                replay->setObjectName("syncReplay");
+                const int height = clientModel->getNumBlocks();
+                const int checked = height * 4 / 5;
+                const auto date = QDateTime::fromSecsSinceEpoch(m_node.getLastBlockTime());
+                replay->setKnownBestHeight(height, date);
+                replay->tipUpdate(checked, date.addSecs(checked - height), 0.8);
+                m_status->setTip(checked, false, 0.8, {});
+                replay->showHide(false, true);
+            }, main});
+            auto options = [] { return qobject_cast<OptionsDialog*>(QApplication::activeModalWidget()); };
+            steps->push_back({"options-main", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_MAIN); }, options});
+            steps->push_back({"options-wallet", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_WALLET); }, options});
+            steps->push_back({"options-network", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_NETWORK); }, options});
+            steps->push_back({"options-display", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_DISPLAY); }, options});
+            steps->push_back({"encrypt", [this] { walletFrame->encryptWallet(); }, []() -> QWidget* {
+                auto* dialog = qobject_cast<AskPassphraseDialog*>(QApplication::activeModalWidget());
+                if (!dialog || !dialog->findChild<QLabel*>("backupGuidance")) return nullptr;
+                for (auto* edit : dialog->findChildren<QLineEdit*>()) {
+                    if (!edit->text().isEmpty() || edit->echoMode() != QLineEdit::Password) return nullptr;
+                }
+                return dialog;
+            }});
+        }
         steps->push_back({"send", [this, demo, payee] {
             gotoSendCoinsPage();
             if (demo && walletFrame->currentWalletView()) {
@@ -1831,10 +1861,18 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
             const bool modal = (*steps)[i].name == "send-confirm" || (*steps)[i].name == "receive-address";
             const bool detail = (*steps)[i].name == "transaction-detail";
             if (!widget || (detail && widget->objectName() != "transactionDetail") || (modal && widget->objectName() != ((*steps)[i].name == "send-confirm" ? "confirmPayment" : "ReceiveRequestDialog"))) {
-                qWarning() << "missing payment dialog:" << path;
+                qWarning() << "missing capture target:" << path;
             } else if (Reliquiae::active() && !widget->windowTitle().endsWith(Reliquiae::SUFFIX)) {
                 qWarning() << "missing test network suffix:" << path;
-            } else if (modal || detail) {
+            } else if ((*steps)[i].name == "sync") {
+                auto* replay = findChild<ModalOverlay*>("syncReplay");
+                const int height = clientModel->getNumBlocks();
+                m_status->setTip(height * 4 / 5, false, 0.8, {});
+                m_status->layout()->activate();
+                if (replay && replay->isVisible()) grab().save(path);
+                delete replay;
+                m_status->setTip(height, true, 1, {});
+            } else if (modal || detail || (*steps)[i].name.startsWith("options-") || (*steps)[i].name == "encrypt") {
                 auto* address = widget->findChild<QLabel*>((*steps)[i].name == "send-confirm" ? "reviewAddress" : "address_content");
                 if (modal && (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
                     address->width() < address->fontMetrics().horizontalAdvance(address->text()))) {
@@ -1846,7 +1884,16 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
                 // Offscreen windows have separate backing stores.
                 auto frame = grab();
                 QPainter painter(&frame);
-                painter.drawPixmap(rect().center() - widget->rect().center(), widget->grab());
+                if (auto* card = widget->findChild<QFrame*>("paymentSheet")) {
+                    if (!widget->rect().contains(card->geometry()) || widget->height() > height() || widget->width() > width()) {
+                        qWarning() << "clipped dialog:" << path;
+                        widget->close();
+                        Q_EMIT quitRequested();
+                        return;
+                    }
+                }
+                const int offset = Reliquiae::active() ? menuWidget()->height() / 2 : 0;
+                painter.drawPixmap(rect().center() + QPoint(0, offset) - widget->rect().center(), widget->grab());
                 painter.end();
                 if (!frame.save(path)) qWarning() << "screenshot failed:" << path;
                 widget->close();

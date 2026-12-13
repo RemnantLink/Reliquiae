@@ -22,6 +22,10 @@ private Q_SLOTS:
     void networkStatus();
     void peerSessions();
     void federationReorg();
+    void setupDirectory();
+    void syncProgress();
+    void startupPolicy();
+    void settingsDialog();
 
 private:
     interfaces::Node& m_node;

@@ -8,13 +8,26 @@
 #include <qt/guiutil.h>
 #include <qt/federationtab.h>
 #include <qt/peertablemodel.h>
+#include <qt/intro.h>
+#include <qt/modaloverlay.h>
 #include <qt/networkstyle.h>
+#include <qt/optionsdialog.h>
 #include <qt/reliquiaestyle.h>
 #include <qt/test/optiontests.h>
 #include <test/util/setup_common.h>
 #include <util/system.h>
 
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QScopeGuard>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTemporaryDir>
 #include <QSettings>
 #include <QTest>
 #include <QToolButton>
@@ -158,4 +171,189 @@ void OptionTests::federationReorg()
     QCOMPARE(model.index(0, 2).data(Qt::AccessibleTextRole).toString(), QString("Signed"));
     QVERIFY(model.replace(uint256S("02"), {}));
     QCOMPARE(model.rowCount(), 0);
+}
+
+namespace {
+struct PqPreferences {
+    const std::string chain{Params().NetworkIDString()};
+    const QString application{qApp->applicationName()};
+    const QString style{qApp->styleSheet()};
+    util::Settings saved;
+
+    PqPreferences()
+    {
+        gArgs.LockSettings([&](util::Settings& settings) {
+            saved = settings;
+            settings.forced_settings.clear();
+        });
+        SelectParams(CBaseChainParams::PQTEST);
+        qApp->setApplicationName("Reliquiae");
+        QSettings().clear();
+    }
+
+    ~PqPreferences()
+    {
+        QSettings().clear();
+        qApp->setApplicationName(application);
+        qApp->setStyleSheet(style);
+        gArgs.LockSettings([&](util::Settings& settings) { settings = saved; });
+        SelectParams(chain);
+    }
+};
+} // namespace
+
+void OptionTests::setupDirectory()
+{
+    PqPreferences preferences;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    Intro intro(nullptr, 12, 1);
+    intro.setDataDirectory(dir.path());
+    auto* next = intro.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+    auto* space = intro.findChild<QLabel*>("freeSpace");
+    auto* prune = intro.findChild<QCheckBox*>("prune");
+    auto* target = intro.findChild<QSpinBox*>("pruneGB");
+    QVERIFY(intro.windowTitle().endsWith(Reliquiae::SUFFIX));
+    QTRY_VERIFY(next->isEnabled());
+    if (prune->isChecked()) prune->click();
+    QVERIFY(space->text().contains("13 GB"));
+    prune->click();
+    target->setValue(3);
+    QCOMPARE(intro.getPruneMiB(), PruneGBtoMiB(3));
+    QVERIFY(space->text().contains("4 GB"));
+
+    QFile file(dir.filePath("file"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    intro.setDataDirectory(file.fileName());
+    intro.setStatus(dir.path(), 0, {}, 100 * GB_BYTES); // late reply for previous path
+    QVERIFY(!next->isEnabled());
+    QTRY_VERIFY(!intro.findChild<QLabel*>("errorMessage")->text().isEmpty());
+    QVERIFY(space->text().isEmpty());
+    intro.setDataDirectory(dir.filePath("new"));
+    QTRY_VERIFY(next->isEnabled());
+    QCOMPARE(intro.getPruneMiB(), PruneGBtoMiB(3));
+
+    gArgs.ForceSetArg("-prune", "0");
+    Intro forced;
+    QVERIFY(!forced.findChild<QCheckBox*>("prune")->isEnabled());
+    QCOMPARE(forced.getPruneMiB(), int64_t{0});
+}
+
+void OptionTests::syncProgress()
+{
+    PqPreferences preferences;
+    QWidget parent;
+    parent.resize(1024, 600);
+    ModalOverlay overlay(true, &parent);
+    parent.show();
+    const auto now = QDateTime::currentDateTime();
+    overlay.setKnownBestHeight(100, now);
+    overlay.tipUpdate(75, now.addSecs(-60), 0.75);
+    overlay.showHide();
+    QVERIFY(overlay.isLayerVisible());
+    QCOMPARE(overlay.findChild<QLabel*>("numberOfBlocksLeft")->text(), QString("25"));
+    QCOMPARE(overlay.findChild<QProgressBar*>()->value(), 750);
+    auto* eta = overlay.findChild<QLabel*>("expectedTimeLeft");
+    QCOMPARE(eta->text(), QString("Unknown"));
+    overlay.findChild<QPushButton*>("closeButton")->click();
+    QVERIFY(!overlay.isLayerVisible());
+    QTest::qWait(1050);
+    overlay.tipUpdate(76, now, 0.76);
+    overlay.showHide();
+    QVERIFY(!overlay.isLayerVisible());
+    overlay.toggleVisibility();
+    QVERIFY(overlay.isVisible());
+    QVERIFY(eta->text() != "Unknown");
+    QCOMPARE(overlay.findChild<QLabel*>("percentageProgress")->text(), QString("76.0%"));
+    overlay.tipUpdate(74, now, 0.74);
+    QCOMPARE(eta->text(), QString("Unknown"));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+    QTRY_VERIFY(!overlay.isLayerVisible());
+}
+
+void OptionTests::startupPolicy()
+{
+    PqPreferences preferences;
+    QSettings().setValue("pqrequireauth", true);
+    SelectParams("reliquiae-pqtest-extra");
+    OptionsModel other;
+    QVERIFY(!gArgs.IsArgSet("-pqrequireauth"));
+    QVERIFY(!other.data(other.index(OptionsModel::RequirePeerAuth), Qt::EditRole).isValid());
+
+    SelectParams(CBaseChainParams::PQTEST);
+    gArgs.LockSettings([](util::Settings& settings) {
+        settings.command_line_options["pqrequireauth"] = {std::string{"0"}};
+        settings.ro_config[""]["pqrequireauth"] = {std::string{"1"}};
+    });
+    OptionsModel overridden;
+    overridden.setNode(m_node);
+    QVERIFY(!gArgs.GetBoolArg("-pqrequireauth", true));
+    QVERIFY(overridden.peerAuthForced());
+    OptionsDialog options(nullptr, false);
+    options.setModel(&overridden);
+    auto* require = options.findChild<QCheckBox*>("requirePeerAuth");
+    QVERIFY(!require->isEnabled() && !require->isChecked());
+    QVERIFY(options.findChild<QLabel*>("overriddenByCommandLineLabel")->text().contains("-pqrequireauth=0"));
+    QVERIFY(!overridden.setData(overridden.index(OptionsModel::RequirePeerAuth), false));
+    QVERIFY(QSettings().value("pqrequireauth").toBool());
+
+    gArgs.ForceSetArg("-pqmember", "2");
+    OptionsModel member;
+    member.setNode(m_node);
+    OptionsDialog forced(nullptr, false);
+    forced.setModel(&member);
+    require = forced.findChild<QCheckBox*>("requirePeerAuth");
+    QVERIFY(!require->isEnabled() && require->isChecked());
+    QVERIFY(member.getOverriddenByCommandLine().contains("-pqmember=2"));
+}
+
+void OptionTests::settingsDialog()
+{
+    PqPreferences preferences;
+    OptionsModel model;
+    model.setNode(m_node);
+    QVERIFY(!model.peerAuthForced());
+    OptionsDialog cancel(nullptr, true);
+    cancel.setModel(&model);
+    cancel.findChild<QCheckBox*>("requirePeerAuth")->click();
+    cancel.findChild<QPushButton*>("cancelButton")->click();
+    QVERIFY(!model.isRestartRequired());
+    QVERIFY(!QSettings().value("pqrequireauth").toBool());
+
+    OptionsDialog dialog(nullptr, true, true);
+    dialog.setModel(&model);
+    auto* tabs = dialog.findChild<QTabWidget*>("tabWidget");
+    dialog.setCurrentTab(OptionsDialog::TAB_NETWORK);
+    QCOMPARE(tabs->currentWidget()->objectName(), QString("tabNetwork"));
+    dialog.findChild<QCheckBox*>("requirePeerAuth")->click();
+    QVERIFY(dialog.findChild<QLabel*>("statusLabel")->text().contains("Restart"));
+    auto* proxy = dialog.findChild<QCheckBox*>("connectSocks");
+    proxy->click();
+    auto* address = dialog.findChild<QLineEdit*>("proxyIp");
+    address->setText("invalid");
+    QVERIFY(!dialog.findChild<QPushButton*>("okButton")->isEnabled());
+    address->setText("127.0.0.1");
+    proxy->click();
+    QVERIFY(dialog.findChild<QPushButton*>("okButton")->isEnabled());
+    QVERIFY(dialog.findChild<QLabel*>("statusLabel")->text().contains("Restart"));
+    dialog.findChild<QCheckBox*>("coinControlFeatures")->click();
+    dialog.setCurrentTab(OptionsDialog::TAB_DISPLAY);
+    auto* unit = dialog.findChild<QComboBox*>("unit");
+    QCOMPARE(unit->currentText(), QString("tRLQ"));
+    unit->setCurrentIndex(1);
+    dialog.findChild<QComboBox*>("addressFont")->setCurrentIndex(0);
+    dialog.findChild<QComboBox*>("appearance")->setCurrentIndex(2);
+    dialog.findChild<QPushButton*>("okButton")->click();
+    QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    QVERIFY(model.isRestartRequired());
+    QVERIFY(!gArgs.GetBoolArg("-pqrequireauth", true));
+    QCOMPARE(QSettings().value("appearance").toString(), QString("dark"));
+    QCOMPARE(Reliquiae::surface(), QColor("#1c1f2c"));
+    QVERIFY(!model.getUseEmbeddedMonospacedFont());
+    QCOMPARE(model.getDisplayUnit(), 1);
+    gArgs.LockSettings([](util::Settings& settings) { settings.forced_settings.clear(); });
+    OptionsModel restarted;
+    QVERIFY(gArgs.GetBoolArg("-pqrequireauth", false));
+    QVERIFY(restarted.getCoinControlFeatures());
+    QVERIFY(!restarted.isRestartRequired());
 }
