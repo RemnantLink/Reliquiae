@@ -150,7 +150,7 @@ BOOST_AUTO_TEST_CASE(schedule_binding)
 
 BOOST_AUTO_TEST_CASE(refuse_downgrade_and_malformed)
 {
-    for (const auto& attempt : {Bytes{0xd3, 0xc2, 0x65, 0xa9}, Bytes(64, 0x75)}) {
+    for (const auto& attempt : {Bytes{0xd3, 0xc3, 0x65, 0xa9}, Bytes(64, 0x75)}) {
         Pair p;
         BOOST_CHECK(!Pair::Feed(p.r, attempt, p.reply));
         BOOST_CHECK(!Pair::Feed(p.i, attempt, p.finished));

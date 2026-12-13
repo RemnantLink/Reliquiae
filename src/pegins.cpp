@@ -4,6 +4,7 @@
 
 #include <pegins.h>
 
+#include <algorithm>
 #include <arith_uint256.h>
 #include <block_proof.h>
 #include <chainparams.h>
@@ -16,6 +17,7 @@
 #include <primitives/transaction.h>
 #include <primitives/bitcoin/merkleblock.h>
 #include <secp256k1.h>
+#include <script/hybrid.h>
 #include <script/interpreter.h>
 #include <script/standard.h>
 #include <streams.h>
@@ -242,6 +244,49 @@ bool CheckParentProofOfWork(uint256 hash, unsigned int nBits, const Consensus::P
     return true;
 }
 
+bool IsHybridPegoutDestination(const CScript& script)
+{
+    return script.IsPayToWitnessPubkeyHash() ||
+           (script.size() == 34 && script[0] == OP_1 && script[1] == 32);
+}
+
+bool CheckHybridPeg(const CTransaction& tx, const std::vector<CTxOut>& spent)
+{
+    const bool claim = std::any_of(tx.vin.begin(), tx.vin.end(), [](const auto& in) { return in.m_is_pegin; });
+    const auto& parent = Params().ParentGenesisBlockHash();
+    const auto& asset = Params().GetConsensus().pegged_asset;
+    const auto explicit_coin = [&](const CTxOut& out) {
+        return out.nAsset.IsExplicit() && out.nAsset.GetAsset() == asset &&
+               out.nValue.IsExplicit() && out.nValue.GetAmount() > 0 && out.nNonce.IsNull();
+    };
+
+    bool burn{false};
+    unsigned int payments{0};
+    for (const auto& out : tx.vout) {
+        if (claim) {
+            if (!explicit_coin(out)) return false;
+            if (out.IsFee()) continue;
+            if (!hybrid::IsProgram(out.scriptPubKey)) return false;
+            ++payments;
+        } else {
+            uint256 genesis;
+            CScript destination;
+            if (!out.scriptPubKey.IsPegoutScript(genesis, destination)) continue;
+            if (burn || genesis != parent || !explicit_coin(out) || !IsHybridPegoutDestination(destination) ||
+                out.scriptPubKey != (CScript() << OP_RETURN << ToByteVector(parent) << ToByteVector(destination))) return false;
+            burn = true;
+        }
+    }
+    if (!claim && !burn) return true;
+    if (claim && (tx.vin.size() != 1 || payments != 1)) return false;
+    if (spent.empty() || spent.size() != tx.vin.size()) return false;
+    for (size_t i = 0; i < spent.size(); ++i) {
+        if (!tx.vin[i].assetIssuance.IsNull() || !explicit_coin(spent[i]) ||
+            !hybrid::IsProgram(spent[i].scriptPubKey)) return false;
+    }
+    return true;
+}
+
 bool IsValidPeginWitness(const CScriptWitness& pegin_witness, const std::vector<std::pair<CScript, CScript>>& fedpegscripts, const COutPoint& prevout, std::string& err_msg, bool check_depth, bool* depth_failed) {
     if (depth_failed) {
         *depth_failed = false;
@@ -307,6 +352,21 @@ bool IsValidPeginWitness(const CScriptWitness& pegin_witness, const std::vector<
         return false;
     }
 
+    const auto& consensus = Params().GetConsensus();
+    if (consensus.hybrid_spends) {
+        if (!hybrid::IsProgram(claim_script) || !stream.empty() || value == 0) {
+            err_msg = "Expected a positive pqh peg-in.";
+            return false;
+        }
+        // Never take the generic future-version success path, or accept
+        // a wrapped or rotated reserve script on the fixed test chain.
+        if (fedpegscripts.size() != 1 || fedpegscripts.front().second != consensus.fedpegScript ||
+            fedpegscripts.front().first != GetScriptForDestination(WitnessV0ScriptHash(consensus.fedpegScript))) {
+            err_msg = "Invalid pqtest federation program.";
+            return false;
+        }
+    }
+
     uint256 block_hash;
     uint256 tx_hash;
     int num_txs;
@@ -369,7 +429,15 @@ bool IsValidPeginWitness(const CScriptWitness& pegin_witness, const std::vector<
     }
 
     // Finally, validate peg-in via rpc call
-    if (check_depth && gArgs.GetBoolArg("-validatepegin", Params().GetConsensus().has_parent_chain)) {
+    const bool validate = check_depth && gArgs.GetBoolArg("-validatepegin", consensus.has_parent_chain);
+    if (check_depth && consensus.hybrid_spends && !validate) {
+        // Offline nodes can exercise the other tests, but cannot admit a
+        // claim. Defer blocks as for a disconnected parent, never invalidate.
+        err_msg = "pqtest peg-ins require -validatepegin.";
+        if (depth_failed) *depth_failed = true;
+        return false;
+    }
+    if (validate) {
         unsigned int required_depth = Params().GetConsensus().pegin_min_depth;
         // Don't allow coinbase output claims before coinbase maturity
         if (tx_index == 0) {
@@ -463,6 +531,12 @@ std::vector<std::pair<CScript, CScript>> GetValidFedpegScripts(const CBlockIndex
     assert(pblockindex);
 
     std::vector<std::pair<CScript, CScript>> fedpegscripts;
+
+    // C2a fixes this entry across all epochs. In particular genesis has
+    // no dynafed entry and must not imply the legacy P2SH wrapper.
+    if (params.hybrid_spends) {
+        return {{GetScriptForDestination(WitnessV0ScriptHash(params.fedpegScript)), params.fedpegScript}};
+    }
 
     const int32_t epoch_length = (int32_t) params.dynamic_epoch_length;
     const int32_t epoch_age = pblockindex->nHeight % epoch_length;

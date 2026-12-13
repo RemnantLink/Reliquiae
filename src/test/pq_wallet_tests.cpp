@@ -37,10 +37,10 @@ BOOST_AUTO_TEST_CASE(derivation_vectors)
     const auto& g = Params().HashGenesisBlock();
     const auto first = pq::Derive(seed, g, 0, false, 0);
     const auto other = pq::Derive(seed, g, 7, true, 12345);
-    BOOST_CHECK_EQUAL(HexStr(first.schnorr), "10c72410b7f24394f4814033305b3bffe525bfcbcb9987751310b5ac1c4d395c");
-    BOOST_CHECK_EQUAL(HexStr(first.ml_seed), "a5cf3f051c9b86f25679b3f2f59502b0ff5cc4397d4c42e596f914ab49c9cfca");
-    BOOST_CHECK_EQUAL(HexStr(other.schnorr), "741384bef116a682d5384803954ceea46d59f01331de074fb51ce96599871bdd");
-    BOOST_CHECK_EQUAL(HexStr(other.ml_seed), "513395067187d80a82afaf7ff086623df7f46ea12a86404aa674e0b94c6c9d7b");
+    BOOST_CHECK_EQUAL(HexStr(first.schnorr), "dae99201f30b6a4c9bf724f8bc19730da43869b4bd955862920b34e3d6f0d179");
+    BOOST_CHECK_EQUAL(HexStr(first.ml_seed), "09a8cd7c6b038b2034bdd23557cb8b450058ddca0621b564583aa96aee173228");
+    BOOST_CHECK_EQUAL(HexStr(other.schnorr), "dc0156773b472d2501d4034970efd51a40951854126ab6158c0ad93029f04128");
+    BOOST_CHECK_EQUAL(HexStr(other.ml_seed), "65715c6a316719d47a6de2710ec1b4bccd8cab13cf314d2901fabfa0bf60dbe5");
     BOOST_CHECK(first.ml_seed != pq::Derive(seed, g, 0, true, 0).ml_seed);
     BOOST_CHECK(first.ml_seed != pq::Derive(seed, g, 1, false, 0).ml_seed);
     BOOST_CHECK(first.ml_seed != pq::Derive(seed, g, 0, false, 1).ml_seed);

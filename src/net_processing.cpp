@@ -111,7 +111,7 @@ static constexpr auto BLOCK_STALLING_TIMEOUT{2s};
  *  less than this number, we reached its tip. Changing this value is a protocol upgrade. */
 static unsigned int MaxHeadersResults(const CChainParams& params)
 {
-    // At most 128 * (10,289-byte header + empty tx count) plus framing.
+    // At most 128 * (10,427-byte header + empty tx count) plus framing.
     // Use this same page boundary for serving, parsing and continuing sync.
     return params.GetConsensus().block_federation ? 128 : 2000;
 }

@@ -34,7 +34,7 @@ class HybridTransportTest(HybridSpendTest):
         version = msg_version()
         version.nVersion = 70016
         payload = version.serialize()
-        v1 = (bytes.fromhex('d3c265a9') + b'version'.ljust(12, b'\0') +
+        v1 = (bytes.fromhex('d3c365a9') + b'version'.ljust(12, b'\0') +
               len(payload).to_bytes(4, 'little') + hash256(payload)[:4] + payload)
         # A BIP324 initiator starts with a 64-byte ElligatorSwift encoding.
         # Every 64-byte string decodes. There is no suite negotiation in v2.
@@ -61,7 +61,7 @@ class HybridTransportTest(HybridSpendTest):
                 sock.settimeout(3)
                 hello = sock.recv(1275, socket.MSG_WAITALL)
                 assert_equal(len(hello), 1275)
-                assert_equal(hello[:10], b'RPQT\x01\x01' + bytes.fromhex('d3c265a9'))
+                assert_equal(hello[:10], b'RPQT\x01\x01' + bytes.fromhex('d3c365a9'))
                 sock.sendall(bytes(range(64)))
                 assert_equal(sock.recv(1), b'')
         self.wait_until(lambda: len(node.getpeerinfo()) == 1)

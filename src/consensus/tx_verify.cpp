@@ -5,6 +5,7 @@
 #include <consensus/tx_verify.h>
 
 #include <chain.h>
+#include <chainparams.h>
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -244,6 +245,9 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
     }
 
     if (g_con_elementsmode) {
+        if (::Params().GetConsensus().hybrid_spends && !CheckHybridPeg(tx, spent_inputs)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-hybrid-peg");
+        }
         // Tally transaction fees
         if (!HasValidFee(tx)) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-fee-outofrange");

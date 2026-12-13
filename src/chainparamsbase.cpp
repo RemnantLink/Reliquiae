@@ -82,7 +82,7 @@ const CBaseChainParams& BaseParams()
 std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const std::string& chain)
 {
     if (chain == CBaseChainParams::PQTEST) {
-        return std::make_unique<CBaseChainParams>(chain, 19431, 0, 19433);
+        return std::make_unique<CBaseChainParams>(chain, 19431, 18443, 19433);
     }
     if (chain == CBaseChainParams::MAIN) {
         return std::make_unique<CBaseChainParams>("", 8332, 18332, 8334);

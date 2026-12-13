@@ -8,7 +8,7 @@ from test_framework.key import TaggedHash, compute_xonly_pubkey, sign_schnorr
 from test_framework.messages import CBlock, from_hex, ser_string, ser_uint256
 from test_framework.util import assert_equal
 
-GENESIS = '7ee023d456a90c0e3ac10cfca7add07f271a0be224ae54c1712a71fd2b52d898'
+GENESIS = 'c74f0fe9bb50b2755490fa2133b5de3880fdc9b7c85da4371d306cdd06263a03'
 
 
 def block_digest(block):

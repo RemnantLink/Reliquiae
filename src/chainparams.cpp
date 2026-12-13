@@ -929,7 +929,17 @@ protected:
         consensus.parent_chain_signblockscript = StrHexToScriptWithDefault(args.GetArg("-con_parent_chain_signblockscript", ""), CScript());
         consensus.pegin_min_depth = args.GetIntArg("-peginconfirmationdepth", DEFAULT_PEGIN_CONFIRMATION_DEPTH);
 
-        const CScript default_script(CScript() << OP_TRUE);
+        CScript default_script{OP_TRUE};
+        if (consensus.hybrid_spends) {
+            // Public regtest fixture scalars 101..104, distinct from block keys.
+            // Set before deriving the asset and genesis commitments.
+            default_script = CScript() << OP_3
+                << ParseHex("02311091dd9860e8e20ee13473c1155f5f69635e394704eaa74009452246cfa9b3")
+                << ParseHex("023049f7ffc71d744bd9bed6f42dc6a28974e3a1b9d30671f800e5d46389103c7e")
+                << ParseHex("0234c1fd04d301be89b31c0442d3e6ac24883928b45a9340781867d4232ec2dbdf")
+                << ParseHex("021880c9ad32fbb07e1fb52a688d9d6fe6db0df90ecd4c9483203f636ee00926dc")
+                << OP_4 << OP_CHECKMULTISIG;
+        }
         consensus.fedpegScript = StrHexToScriptWithDefault(args.GetArg("-fedpegscript", ""), default_script);
         consensus.start_p2wsh_script = args.GetIntArg("-con_start_p2wsh_script", consensus.start_p2wsh_script);
         create_discount_ct = args.GetBoolArg("-creatediscountct", create_discount_ct);
@@ -1015,8 +1025,6 @@ public:
         accept_discount_ct = false;
         if (chain == CBaseChainParams::PQTEST) {
             consensus.hybrid_spends = true;
-            consensus.has_parent_chain = false;
-            parentGenesisBlockHash.SetNull();
             consensus.block_federation = Consensus::BlockFederation{chain, PQTEST_THRESHOLD, PQTestSigners()};
             const auto root = hybrid_block::Commitment(*consensus.block_federation);
             assert(root);
@@ -1025,7 +1033,7 @@ public:
             default_signblockscript = HexStr(CScript() << OP_RETURN << ToByteVector(*root));
             consensus.max_block_signature_size = PQTEST_WITNESS_BYTES;
             consensus.start_p2wsh_script = true;
-            default_magic_str = "d3c265a9";
+            default_magic_str = "d3c365a9";
             nDefaultPort = 19432;
             bech32_hrp = "rpq";
             blech32_hrp = "rlpq";
@@ -1040,7 +1048,7 @@ public:
             const auto commit = CommitToArguments(consensus, strNetworkID);
             genesis = CreateGenesisBlock(consensus, CScript() << commit << OP_3 << OP_1,
                                          CScript(OP_RETURN), 1296688602, 2, 0x207fffff, 1, 0);
-            assert(genesis.GetHash() == uint256S("7ee023d456a90c0e3ac10cfca7add07f271a0be224ae54c1712a71fd2b52d898"));
+            assert(genesis.GetHash() == uint256S("c74f0fe9bb50b2755490fa2133b5de3880fdc9b7c85da4371d306cdd06263a03"));
         } else {
             SetGenesisBlock();
         }

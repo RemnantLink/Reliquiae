@@ -2,6 +2,7 @@
 #include <chainparams.h>
 #include <consensus/validation.h>
 #include <key.h>
+#include <pegins.h>
 #include <policy/policy.h>
 #include <script/hybrid.h>
 #include <script/interpreter.h>
@@ -84,6 +85,98 @@ std::string ShaHex(const Bytes& data)
 
 BOOST_FIXTURE_TEST_SUITE(hybrid_tests, PQSetup)
 
+BOOST_AUTO_TEST_CASE(fixed_peg_contract)
+{
+    const auto& params = Params().GetConsensus();
+    BOOST_CHECK_EQUAL(Params().ParentGenesisBlockHash().GetHex(), "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206");
+    BOOST_CHECK_EQUAL(params.pegged_asset.GetHex(), "7e5e3871e692083e097192d2f4fc58ba9b21061ad75a6f388412d3a846e64452");
+    BOOST_CHECK_EQUAL(params.pegin_min_depth, 8);
+    BOOST_CHECK_EQUAL(params.fedpegScript.size(), 139U);
+    CBlockIndex genesis{Params().GenesisBlock()};
+    auto scripts = GetValidFedpegScripts(&genesis, params, true);
+    BOOST_REQUIRE_EQUAL(scripts.size(), 1U);
+    BOOST_CHECK(scripts[0].first.IsPayToWitnessScriptHash());
+    BOOST_CHECK(scripts[0].second == params.fedpegScript);
+
+    const auto claim = CScript() << OP_3 << Bytes(32, 1);
+    const auto other = CScript() << OP_3 << Bytes(32, 2);
+    BOOST_CHECK(calculate_contract(params.fedpegScript, claim) != calculate_contract(params.fedpegScript, other));
+    CScriptWitness witness;
+    witness.stack = {Bytes(8, 0), Bytes(32), Bytes(32), Bytes(22), {}, {}};
+    witness.stack[0][0] = 1;
+    std::string error;
+    BOOST_CHECK(!IsValidPeginWitness(witness, scripts, {}, error, false));
+    BOOST_CHECK_EQUAL(error, "Expected a positive pqh peg-in.");
+    witness.stack[3] = ToByteVector(claim);
+    scripts[0].first = CScript() << OP_1 << Bytes(32, 1);
+    BOOST_CHECK(!IsValidPeginWitness(witness, scripts, {}, error, false));
+    BOOST_CHECK_EQUAL(error, "Invalid pqtest federation program.");
+}
+
+BOOST_AUTO_TEST_CASE(hybrid_claim_form)
+{
+    const auto& asset = Params().GetConsensus().pegged_asset;
+    const auto pqh = CScript() << OP_3 << Bytes(32, 2);
+    std::vector<CTxOut> spent{{asset, 10000, pqh}};
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vin[0].m_is_pegin = true;
+    tx.vout.emplace_back(asset, 8000, pqh);
+    tx.vout.emplace_back(asset, 2000, CScript{});
+    BOOST_CHECK(CheckHybridPeg(CTransaction{tx}, spent));
+    tx.vout[0].scriptPubKey = CScript() << OP_0 << Bytes(20, 1);
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, spent));
+    tx.vout[0].scriptPubKey = pqh;
+    tx.vout.emplace_back(asset, 1, pqh);
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, spent));
+    tx.vout.erase(tx.vout.begin());
+    tx.vout.back().nAsset = CAsset{uint256::ONE};
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, spent));
+    tx.vout.pop_back();
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, spent));
+}
+
+BOOST_AUTO_TEST_CASE(hybrid_burn_form)
+{
+    const auto& asset = Params().GetConsensus().pegged_asset;
+    const auto parent = ToByteVector(Params().ParentGenesisBlockHash());
+    const auto pqh = CScript() << OP_3 << Bytes(32, 1);
+    const auto dest = CScript() << OP_0 << Bytes(20, 2);
+    const auto burn = CScript() << OP_RETURN << parent << ToByteVector(dest);
+    const CTxOut coin{asset, 5000, pqh};
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 1});
+    tx.vout.emplace_back(asset, 8000, burn);
+    tx.vout.emplace_back(asset, 2000, CScript{});
+    const auto valid = [&] { return CheckHybridPeg(CTransaction{tx}, {coin, coin}); };
+    BOOST_CHECK(valid());
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, {coin, CTxOut{asset, 5000, dest}}));
+    BOOST_CHECK(!CheckHybridPeg(CTransaction{tx}, {}));
+    tx.vout[0].scriptPubKey << OP_0;
+    BOOST_CHECK(!valid());
+    tx.vout[0].scriptPubKey = CScript() << OP_RETURN << Bytes(32, 0) << ToByteVector(dest);
+    BOOST_CHECK(!valid());
+    tx.vout[0].scriptPubKey = CScript() << OP_RETURN << parent << ToByteVector(pqh);
+    BOOST_CHECK(!valid());
+    tx.vout[0].scriptPubKey = CScript() << OP_RETURN << parent << ToByteVector(CScript() << OP_1 << Bytes(32, 1));
+    BOOST_CHECK(valid());
+    tx.vout[0].nAsset = CAsset{uint256::ONE};
+    BOOST_CHECK(!valid());
+    tx.vout[0].nAsset = asset;
+    tx.vout[0].nValue = 0;
+    BOOST_CHECK(!valid());
+    tx.vout[0].nValue = 4000;
+    tx.vout.emplace_back(asset, 4000, burn);
+    BOOST_CHECK(!valid());
+    tx.vout.pop_back();
+    tx.vin[0].m_is_pegin = true;
+    BOOST_CHECK(!valid());
+    tx.vin[0].m_is_pegin = false;
+    tx.vin[1].assetIssuance.nAmount = 100;
+    BOOST_CHECK(!valid());
+}
+
 BOOST_AUTO_TEST_CASE(acvp_mldsa65)
 {
     // ACVP-Server 975de31eb83d87039ec88934fdc47d8c312b892d, keyGen group 2,
@@ -126,8 +219,8 @@ BOOST_AUTO_TEST_CASE(acvp_mldsa65)
 BOOST_AUTO_TEST_CASE(fixed_vectors_and_shape)
 {
     Spend s;
-    BOOST_CHECK_EQUAL(HexStr(s.script), "532045091b34877388d15ec6db118240e922f772b6671787e39126ad072e4db35216");
-    BOOST_CHECK_EQUAL(HexStr(hybrid::SignatureHash(s.data, 0)), "dcc5e0adce733f43854f35797a3d66b51c11f71a2124e4adff5ce011d6a4f595");
+    BOOST_CHECK_EQUAL(HexStr(s.script), "532000e339bf72b5aed809a32ae0e1a2271ce88c6d34fdc8a46713e89f2f66156778");
+    BOOST_CHECK_EQUAL(HexStr(hybrid::SignatureHash(s.data, 0)), "b17fc9d209ed146185be18b5615bbd67b0fec535b2453f2225efbde509b0751e");
     BOOST_CHECK_EQUAL(GetSerializeSize(s.witness.stack), hybrid::WITNESS_BYTES);
     static_assert(MAX_SCRIPT_ELEMENT_SIZE == 520);
     auto signed_tx = s.tx;
@@ -233,18 +326,25 @@ BOOST_AUTO_TEST_CASE(chain_isolation)
     BOOST_CHECK(flags & SCRIPT_VERIFY_HYBRID);
     BOOST_CHECK(flags & SCRIPT_VERIFY_WITNESS);
     BOOST_CHECK_EQUAL(Params().GetConsensus().SegwitHeight, 0);
-    BOOST_CHECK(!Params().GetConsensus().has_parent_chain);
+    BOOST_CHECK(Params().GetConsensus().has_parent_chain);
     BOOST_CHECK_EQUAL(Params().GetDefaultPort(), 19432);
     BOOST_CHECK_EQUAL(BaseParams().RPCPort(), 19431);
-    BOOST_CHECK_EQUAL(HexStr(Params().MessageStart()), "d3c265a9");
+    BOOST_CHECK_EQUAL(HexStr(Params().MessageStart()), "d3c365a9");
     BOOST_CHECK_EQUAL(Params().Bech32HRP(), "rpq");
     ArgsManager overrides;
-    overrides.ForceSetArg("-con_has_parent_chain", "1");
+    overrides.ForceSetArg("-con_has_parent_chain", "0");
+    overrides.ForceSetArg("-fedpegscript", "51");
+    overrides.ForceSetArg("-parentgenesisblockhash", "01");
+    overrides.ForceSetArg("-peginconfirmationdepth", "0");
     overrides.ForceSetArg("-signblockscript", "00");
     overrides.ForceSetArg("-bech32_hrp", "ert");
     const auto fixed = CreateChainParams(overrides, CBaseChainParams::PQTEST);
     BOOST_CHECK(fixed->HashGenesisBlock() == Params().HashGenesisBlock());
-    BOOST_CHECK(!fixed->GetConsensus().has_parent_chain);
+    BOOST_CHECK(fixed->GetConsensus().has_parent_chain);
+    BOOST_CHECK(fixed->GetConsensus().fedpegScript == Params().GetConsensus().fedpegScript);
+    BOOST_CHECK(fixed->ParentGenesisBlockHash() == Params().ParentGenesisBlockHash());
+    BOOST_CHECK_EQUAL(fixed->GetConsensus().pegin_min_depth, 8);
+    BOOST_CHECK_EQUAL(BaseParams().MainchainRPCPort(), 18443);
     BOOST_CHECK_EQUAL(fixed->Bech32HRP(), "rpq");
     BOOST_CHECK(!VerifyScript({}, script, nullptr, flags, BaseSignatureChecker()));
     for (const auto& name : {"liquidv1", "liquidv1test", "liquidtestnet", "elementsregtest", "reliquiae", "reliquiae-regtest"}) {

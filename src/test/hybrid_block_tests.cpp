@@ -86,10 +86,10 @@ BOOST_AUTO_TEST_CASE(roster_commitment)
     BOOST_CHECK(params.signblockscript == (CScript() << OP_RETURN << ToByteVector(*root)));
     BOOST_CHECK_EQUAL(roster.threshold, 3);
     BOOST_CHECK_EQUAL(roster.signers.size(), 4U);
-    BOOST_CHECK(!params.has_parent_chain);
+    BOOST_CHECK(params.has_parent_chain);
     std::string error;
     BOOST_CHECK(!IsValidPeginWitness({}, {}, {}, error, false));
-    BOOST_CHECK_EQUAL(error, "Parent chain is not enabled on this network.");
+    BOOST_CHECK_EQUAL(error, "Not enough stack items.");
     BOOST_CHECK(params.first_extension_space.empty());
     for (auto field : {&Consensus::BlockSigner::xonly, &Consensus::BlockSigner::mlpk}) {
         auto changed = roster;
@@ -115,7 +115,7 @@ BOOST_AUTO_TEST_CASE(roster_commitment)
 BOOST_AUTO_TEST_CASE(unsigned_header_digest)
 {
     const auto digest = Digest(header);
-    BOOST_CHECK_EQUAL(HexStr(digest), "e9b6a5f337f8ceae86ff84482f33b53c56949ce2c09ba590fe1b76a2d4f0990b");
+    BOOST_CHECK_EQUAL(HexStr(digest), "eaf780598408c17263ef70e1517a678a74696b2615895a20e227e39f4815e143");
     BOOST_CHECK(digest != hybrid_block::SignatureHash(header, {}, CBaseChainParams::PQTEST));
     BOOST_CHECK(digest != hybrid_block::SignatureHash(header, params.hashGenesisBlock, "elementsregtest"));
     header.m_signblock_witness.stack = Sign(7, digest);
@@ -194,8 +194,8 @@ BOOST_AUTO_TEST_CASE(header_limits_and_encoding)
 {
     header.m_signblock_witness.stack = Sign(13, Digest(header));
     BOOST_CHECK_EQUAL(header.m_signblock_witness.GetSerializedSize(), PQTEST_WITNESS_BYTES);
-    BOOST_CHECK_EQUAL(GetSerializeSize(header), 10289U);
-    BOOST_CHECK_EQUAL(GetSerializeSize(header, SERIALIZE_TRANSACTION_NO_WITNESS), 155U);
+    BOOST_CHECK_EQUAL(GetSerializeSize(header), 10427U);
+    BOOST_CHECK_EQUAL(GetSerializeSize(header, SERIALIZE_TRANSACTION_NO_WITNESS), 293U);
     CBlock block{header};
     BOOST_CHECK(CheckProof(block.GetBlockHeader(), params));
     const auto weight = GetBlockWeight(block);
@@ -208,7 +208,7 @@ BOOST_AUTO_TEST_CASE(header_limits_and_encoding)
     BOOST_CHECK(CheckProof(parsed, params));
     // Keep the entire valid suffix. The count and length have non-minimal
     // CompactSize encodings, so a permissive decoder would accept them.
-    for (const auto offset : {155U, 156U, 158U}) {
+    for (const auto offset : {293U, 294U, 296U}) {
         CDataStream original(SER_NETWORK, PROTOCOL_VERSION);
         original << header;
         CDataStream malformed(SER_NETWORK, PROTOCOL_VERSION);

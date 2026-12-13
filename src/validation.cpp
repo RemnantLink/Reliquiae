@@ -683,13 +683,13 @@ private:
 };
 
 // Count from the actual UTXOs before queuing scripts, even on a cache hit.
-// Peg-ins cannot exist on the unpegged hybrid chain.
+// Every validated pqtest peg-in also spends a native hybrid program.
 static unsigned int HybridChecks(const CTransaction& tx, const CCoinsViewCache& view)
 {
     unsigned int checks{0};
     if (!tx.IsCoinBase()) {
         for (const auto& in : tx.vin) {
-            if (!in.m_is_pegin && hybrid::IsProgram(view.AccessCoin(in.prevout).out.scriptPubKey)) checks += 2;
+            if (in.m_is_pegin || hybrid::IsProgram(view.AccessCoin(in.prevout).out.scriptPubKey)) checks += 2;
         }
     }
     return checks;
@@ -2431,6 +2431,9 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
     int64_t nTime3 = GetTimeMicros(); nTimeConnect += nTime3 - nTime2;
     LogPrint(BCLog::BENCH, "      - Connect %u transactions: %.2fms (%.3fms/tx, %.3fms/txin) [%.2fs (%.2fms/blk)]\n", (unsigned)block.vtx.size(), MILLI * (nTime3 - nTime2), MILLI * (nTime3 - nTime2) / block.vtx.size(), nInputs <= 1 ? 0 : MILLI * (nTime3 - nTime2) / (nInputs-1), nTimeConnect * MICRO, nTimeConnect * MILLI / nBlocksTotal);
 
+    if (consensusParams.hybrid_spends && !CheckHybridPeg(*block.vtx[0], {})) {
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-hybrid-peg");
+    }
     CAmountMap block_reward = fee_map;
     block_reward[consensusParams.subsidy_asset] += GetBlockSubsidy(pindex->nHeight, consensusParams);
     if (!MoneyRange(block_reward)) {

@@ -16,6 +16,10 @@
 
 #include <variant>
 
+/** pqtest only. Check the transparent claim and burn forms before script execution. */
+bool CheckHybridPeg(const CTransaction& tx, const std::vector<CTxOut>& spent);
+bool IsHybridPegoutDestination(const CScript& script);
+
 /** Calculates script necessary for p2ch peg-in transactions */
 CScript calculate_contract(const CScript& federationRedeemScript, const CScript& witnessProgram);
 bool GetAmountFromParentChainPegin(CAmount& amount, const Sidechain::Bitcoin::CTransaction& txBTC, unsigned int nOut);

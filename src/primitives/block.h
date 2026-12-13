@@ -154,7 +154,7 @@ public:
                 s >> m_elided_root;
             } else {
                 ReadPQHeaderBytes(s, m_fedpeg_program, 34);
-                ReadPQHeaderBytes(s, m_fedpegscript, 1);
+                ReadPQHeaderBytes(s, m_fedpegscript, 139); // 3-of-4 compressed multisig
                 if (ReadCompactSize(s) != 0) throw std::ios_base::failure("pqtest extension space");
             }
             return;

@@ -82,7 +82,7 @@ class HybridBlockTest(BitcoinTestFramework):
 
         block.m_signblock_witness.stack = good
         header = CBlockHeader(block).serialize()
-        assert_equal(len(header), 10289)
+        assert_equal(len(header), 10427)
         assert_raises_rpc_error(-22, 'Block header decode failed', node.submitheader, header.hex() + '00')
         assert_raises_rpc_error(-22, 'Block decode failed', node.submitblock, block.serialize().hex() + '00')
         # All failed witnesses share this unsigned ID. None may poison it.
