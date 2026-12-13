@@ -285,12 +285,15 @@ BOOST_AUTO_TEST_CASE(identity_proof)
         proof[pos] ^= 1;
     }
     b->pins.insert(Member("2")->identity);
-    BOOST_CHECK(!check());
-    b->pins.insert(a->identity);
-    BOOST_CHECK(check());
+    BOOST_CHECK(check() && verified); // Members keep the roster when pins are added.
     b->members.clear();
-    BOOST_CHECK(!check()); // An explicit pin cannot bypass federation policy.
+    BOOST_CHECK(!check()); // Neither roster nor pinned.
+    b->pins.insert(a->identity);
+    BOOST_CHECK(check() && verified); // A member accepts an operator-pinned relay.
     b->member = false;
+    b->pins.erase(a->identity);
+    BOOST_CHECK(!check()); // Pins stay exclusive on a non-member.
+    b->pins.insert(a->identity);
     BOOST_CHECK(check() && verified);
     b->pins.clear();
     BOOST_CHECK(check() && !verified);
