@@ -26,6 +26,7 @@ JSON_TEST_FILES = \
   test/data/key_io_invalid.json \
   test/data/script_tests.json \
   test/data/mldsa65.json \
+  test/data/xwing.json \
   test/data/sighash.json \
   test/data/tx_invalid.json \
   test/data/tx_valid.json
@@ -71,6 +72,7 @@ endif
 BITCOIN_TESTS =\
   test/hybrid_block_tests.cpp \
   test/hybrid_tests.cpp \
+  test/pq_transport_tests.cpp \
   test/pegin_witness_tests.cpp \
   test/addrman_tests.cpp \
   test/allocator_tests.cpp \

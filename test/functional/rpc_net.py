@@ -83,6 +83,10 @@ class NetTest(BitcoinTestFramework):
         self.generate(self.nodes[1], 1)
         time_now = int(time.time())
         peer_info = [x.getpeerinfo() for x in self.nodes]
+        for peers in peer_info:
+            for peer in peers:
+                assert_equal(peer['transport_protocol_type'], 'v1')
+                assert_equal(peer['pq'], False)
         # Verify last_block and last_transaction keys/values.
         for node, peer, field in product(range(self.num_nodes), range(2), ['last_block', 'last_transaction']):
             assert field in peer_info[node][peer].keys()

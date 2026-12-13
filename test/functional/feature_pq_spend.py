@@ -141,7 +141,11 @@ class HybridSpendTest(BitcoinTestFramework):
         assert_equal(node.getblockcount(), 101)
         assert_equal(node.sendrawtransaction(tx.serialize().hex()), tx.hash)
         self.sync_mempools()
-        assert_equal(self.nodes[1].getrawmempool(), [tx.hash])
+        for peer in self.nodes[1:]:
+            assert_equal(peer.getrawmempool(), [tx.hash])
+        for connected in self.nodes:
+            peers = connected.getpeerinfo()
+            assert peers and all(p['pq'] and p['transport_protocol_type'] == 'xwing-v1' for p in peers)
         # Only the witness changes. The txid still matches but the old
         # witness commitment must fail even with a cached valid spend.
         stale = from_hex(CBlock(), node.getnewblockhex())
