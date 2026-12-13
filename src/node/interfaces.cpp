@@ -817,7 +817,7 @@ public:
         }
     }
 // ELEMENTS
-    MempoolAcceptResult testPeginClaimAcceptance(const CTransactionRef tx) override {
+    MempoolAcceptResult testTransactionAcceptance(const CTransactionRef tx) override {
         LOCK(::cs_main);
         return ::AcceptToMemoryPool(chainman().ActiveChainstate(), tx, GetTime(), false /* bypass_limits */, true /* test_accept */);
     }

@@ -65,7 +65,7 @@ static void ParseRecipients(const UniValue& address_amounts, const UniValue& add
     }
 }
 
-UniValue SendMoney(CWallet& wallet, const CCoinControl &coin_control, std::vector<CRecipient> &recipients, mapValue_t map_value, bool verbose, bool ignore_blind_fail)
+UniValue SendMoney(CWallet& wallet, const CCoinControl &coin_control, std::vector<CRecipient> &recipients, mapValue_t map_value, bool verbose, bool ignore_blind_fail, std::optional<CAmount> expected_fee = {})
 {
     EnsureWalletIsUnlocked(wallet);
 
@@ -89,6 +89,17 @@ UniValue SendMoney(CWallet& wallet, const CCoinControl &coin_control, std::vecto
     const bool fCreated = CreateTransaction(wallet, recipients, tx, nFeeRequired, nChangePosRet, error, coin_control, fee_calc_out, true, blind_details.get());
     if (!fCreated) {
         throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, error.original);
+    }
+    if (expected_fee) {
+        if (*expected_fee != nFeeRequired) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Sidechain fee changed. Review the burn again.");
+        }
+        // Coin selection can change between preview and signing. Validate
+        // the actual inputs and both signatures before recording the burn.
+        const auto result = wallet.chain().testTransactionAcceptance(tx);
+        if (result.m_result_type != MempoolAcceptResult::ResultType::VALID) {
+            throw JSONRPCError(RPC_WALLET_ERROR, result.m_state.ToString());
+        }
     }
     wallet.CommitTransaction(tx, std::move(map_value), {} /* orderForm */, blind_details.get());
     if (verbose) {

@@ -288,7 +288,7 @@ public:
 
 // ELEMENTS
     virtual CBlockIndex* getTip() = 0;
-    virtual MempoolAcceptResult testPeginClaimAcceptance(const CTransactionRef tx) = 0;
+    virtual MempoolAcceptResult testTransactionAcceptance(const CTransactionRef tx) = 0;
     virtual bool testBlockValidity(BlockValidationState& state, const CChainParams& chainparams, const CBlock& block, CBlockIndex* pindexPrev, bool fCheckPOW, bool fCheckMerkleRoot) = 0;
 };
 

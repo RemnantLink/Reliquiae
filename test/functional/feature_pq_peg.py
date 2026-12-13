@@ -116,9 +116,19 @@ class HybridPegTest(BitcoinTestFramework):
             assert_equal(node.getrawmempool(), [])
             return tx, fee
 
+        # The GUI reviews a specific wallet output and fee before signing.
+        reviewed = node.decoderawtransaction(early['hex'])
+        address = reviewed['vout'][0]['scriptPubKey']['address']
+        fee = reviewed['vout'][1]['value']
+        params = (raw, proof, deposit['claim_script'])
+        assert_raises_rpc_error(-5, 'this wallet', alice.claimpegin, *params, bob.getnewaddress(), fee)
+        assert_raises_rpc_error(-4, 'fee changed', alice.claimpegin, *params, address, fee + Decimal('0.00000001'))
+        assert_equal(node.getrawmempool(), [])
         start = perf_counter()
-        claim_id = alice.claimpegin(raw, proof, deposit['claim_script'])
+        claim_id = alice.claimpegin(*params, address, fee)
         claim, fee1 = confirm('claim', perf_counter() - start, claim_id)
+        assert_equal(claim['vout'][0]['scriptPubKey']['address'], address)
+        assert_equal(fee1, fee)
         assert_equal(fee1 * 100000000, 20 * claim['vsize'])
         assert claim['vin'][0]['is_pegin']
         assert claim['vout'][0]['scriptPubKey']['hex'].startswith('5320')
@@ -131,8 +141,11 @@ class HybridPegTest(BitcoinTestFramework):
         assert_equal(payment['vin'][0]['txid'], claim['txid'])
         assert_equal(bob.getbalance()['bitcoin'], 1)
         destination = btc.getnewaddress('', 'bech32')
+        assert_raises_rpc_error(-4, 'fee changed', bob.sendtomainchain, destination, Decimal('0.5'),
+                                False, False, Decimal('0.00000001'))
+        assert_equal(node.getrawmempool(), [])
         start = perf_counter()
-        request = bob.sendtomainchain(destination, Decimal('0.5'))
+        request = bob.sendtomainchain(destination, Decimal('0.5'), False, False, Decimal('0.00032380'))
         elapsed = perf_counter() - start
         # The template contains the request but lacks a quorum.
         assert_equal(node.submitblock(node.getnewblockhex()), 'block-proof-invalid')
@@ -185,6 +198,17 @@ class HybridPegTest(BitcoinTestFramework):
                                 btc.gettransaction(bad_funding)['hex'], btc.gettxoutproof([bad_funding], bad_block),
                                 classical.hex())
         assert_equal(btc.getrawmempool(), [])
+
+        # Coinbase deposits have a different depth threshold. The two
+        # additional wallet blocks still apply after consensus maturity.
+        coinbase = alice.getpeginaddress()
+        block, = btc.generatetoaddress(1, coinbase['mainchain_address'])
+        txid = btc.getblock(block)['tx'][0]
+        params = (btc.getrawtransaction(txid, False, block), btc.gettxoutproof([txid], block), coinbase['claim_script'])
+        btc.generatetoaddress(99, mine)
+        assert not alice.createrawpegin(*params)['mature']
+        btc.generatetoaddress(2, mine)
+        assert alice.createrawpegin(*params)['mature']
 
     @staticmethod
     def refusal(reason, node, btc, request):

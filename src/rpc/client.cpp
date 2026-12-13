@@ -209,6 +209,8 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "sendtomainchain", 1, "amount" },
     { "sendtomainchain", 2, "subtractfeefromamount" },
     { "sendtomainchain", 3, "verbose"},
+    { "sendtomainchain", 4, "expected_fee" },
+    { "claimpegin", 4, "expected_fee" },
     { "dumpissuanceblindingkey", 1, "vin" },
     { "importissuanceblindingkey", 1, "vin" },
     { "rawissueasset", 1, "issuances" },
