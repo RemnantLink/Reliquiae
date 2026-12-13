@@ -78,7 +78,7 @@ static void http_error_cb(enum evhttp_request_error err, void *ctx)
 }
 #endif
 
-UniValue CallMainChainRPC(const std::string& strMethod, const UniValue& params)
+UniValue CallMainChainRPC(const std::string& strMethod, const UniValue& params, int timeout_limit)
 {
     std::string host = gArgs.GetArg("-mainchainrpchost", DEFAULT_RPCCONNECT);
     int port = gArgs.GetIntArg("-mainchainrpcport", BaseParams().MainchainRPCPort());
@@ -88,7 +88,9 @@ UniValue CallMainChainRPC(const std::string& strMethod, const UniValue& params)
 
     // Synchronously look up hostname
     raii_evhttp_connection evcon = obtain_evhttp_connection_base(base.get(), host, port);
-    evhttp_connection_set_timeout(evcon.get(), gArgs.GetIntArg("-mainchainrpctimeout", DEFAULT_HTTP_CLIENT_TIMEOUT));
+    int timeout = gArgs.GetIntArg("-mainchainrpctimeout", DEFAULT_HTTP_CLIENT_TIMEOUT);
+    if (timeout_limit > 0 && (timeout <= 0 || timeout > timeout_limit)) timeout = timeout_limit;
+    evhttp_connection_set_timeout(evcon.get(), timeout);
 
     HTTPReply response;
     raii_evhttp_request req = obtain_evhttp_request(http_request_done, (void*)&response);

@@ -33,7 +33,7 @@ public:
 
 };
 
-UniValue CallMainChainRPC(const std::string& strMethod, const UniValue& params);
+UniValue CallMainChainRPC(const std::string& strMethod, const UniValue& params, int timeout_limit = 0);
 
 // Verify if the block with given hash has at least the specified minimum number
 // of confirmations.

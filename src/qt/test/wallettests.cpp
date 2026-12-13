@@ -13,6 +13,9 @@
 #include <qt/coincontroldialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
+#include <qt/pegdialog.h>
+#include <qt/walletframe.h>
+#include <QMenu>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/qrimagewidget.h>
 #include <qt/reliquiaestyle.h>
@@ -763,4 +766,125 @@ void WalletTests::walletEncryption()
         QCOMPARE(model.getEncryptionStatus(), WalletModel::Unlocked);
     }
     QCOMPARE(model.getEncryptionStatus(), WalletModel::Locked);
+}
+
+void WalletTests::pegDialogs()
+{
+    TestingSetup test{CBaseChainParams::PQTEST, "", {"-keypool=4", "-validatepegin=0"}};
+    ::policyAsset = Params().GetConsensus().pegged_asset;
+    auto loader = interfaces::MakeWalletLoader(*test.m_node.chain, *test.m_node.args);
+    test.m_node.wallet_loader = loader.get();
+    m_node.setContext(&test.m_node);
+    const auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), "Peg wallet", gArgs, CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    wallet->m_default_address_type = OutputType::BECH32M;
+    wallet->m_fallback_fee = CFeeRate(20000);
+    auto adapter = interfaces::MakeWallet(*loader->context(), wallet);
+    CTxDestination dest;
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->SetupDescriptorScriptPubKeyMans();
+        wallet->SetLastBlockProcessed(0, Params().HashGenesisBlock());
+        QVERIFY(adapter->getNewDestination(OutputType::BECH32M, "", dest));
+        CMutableTransaction funding;
+        funding.vin.emplace_back(COutPoint(uint256::ONE, 0));
+        funding.vout.emplace_back(::policyAsset, 2 * COIN, GetScriptForDestination(dest));
+        QVERIFY(wallet->AddToWallet(MakeTransactionRef(funding), wallet::TxStateConfirmed{Params().HashGenesisBlock(), 0, 1}));
+    }
+    const auto name = qApp->applicationName();
+    const auto restore = qScopeGuard([&] { qApp->setApplicationName(name); });
+    qApp->setApplicationName("Reliquiae");
+    std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
+    OptionsModel options;
+    ClientModel client(m_node, &options);
+    WalletModel model(std::move(adapter), client, style.get());
+    WalletFrame frame(style.get(), nullptr);
+    QMenu menu;
+    addPegActions(&menu, &frame);
+    menu.aboutToShow();
+    QVERIFY(menu.actions()[0]->text().contains("Parent validation is off"));
+    QVERIFY(!menu.actions()[1]->isVisible() && !menu.actions()[2]->isVisible());
+    QVERIFY(!Peg::disabledReason(&model).isEmpty());
+
+    const auto script = GetScriptForDestination(dest);
+    const auto pair = Peg::contractFor(script);
+    QVERIFY(pair.address.startsWith("bcrt1q"));
+    {
+        DepositDialog deposit(model, nullptr, script);
+        QCOMPARE(deposit.findChild<QLabel*>("contractAddress")->text(), pair.address);
+        QVERIFY(deposit.windowTitle().endsWith(Reliquiae::SUFFIX));
+    }
+    DepositDialog deposit(model, nullptr);
+    QCOMPARE(deposit.findChild<QLabel*>("contractAddress")->text(), pair.address);
+    Peg::Claim claim;
+    claim.contract = pair;
+    claim.destination = QString::fromStdString(EncodeDestination(dest));
+    claim.depth = 8;
+    claim.required = 10;
+    claim.amount = 2 * COIN;
+    claim.fee = 32360;
+    deposit.showClaim(claim);
+    auto* action = deposit.findChild<QPushButton*>("pegAction");
+    QCOMPARE(action->text(), QString("Check again"));
+    QVERIFY(deposit.findChild<QLabel*>("parentDepth")->text().contains("8 of 10"));
+    claim.depth = 10;
+    deposit.showClaim(claim);
+    QCOMPARE(action->text(), QString("Check again")); // Depth alone is insufficient.
+    claim.mature = true;
+    deposit.showClaim(claim);
+    QCOMPARE(action->text(), QString("Sign and claim"));
+    const auto text = [](const QWidget& dialog) {
+        QString result;
+        for (auto* field : dialog.findChildren<QLabel*>()) result += field->text();
+        return result;
+    };
+    QVERIFY(text(deposit).contains("1.99967640 tRLQ"));
+    QVERIFY(text(deposit).contains("classical 3-of-4 multisig"));
+
+    WithdrawDialog withdrawal(model, nullptr);
+    withdrawal.show();
+    auto* address = withdrawal.findChild<QLineEdit*>("burnAddress");
+    auto* amount = withdrawal.findChild<QLineEdit*>("burnAmount");
+    auto* review = withdrawal.findChild<QPushButton*>("pegAction");
+    amount->setText("0.50000000");
+    address->setText(pair.address); // P2WSH is not a payout destination.
+    QTRY_VERIFY(text(withdrawal).contains("P2WPKH or P2TR"));
+    QVERIFY(!review->isEnabled());
+    address->setText(QString::fromStdString(EncodeParentDestination(WitnessV0KeyHash{})));
+    amount->setText("0.00001000");
+    QTRY_VERIFY(text(withdrawal).contains("minimum payout"));
+    amount->setText("0.50000000");
+    QTRY_VERIFY(review->isEnabled());
+    QVERIFY(text(withdrawal).contains("0.00032380 tRLQ"));
+    QVERIFY(text(withdrawal).contains("0.00001000 regtest BTC"));
+    QVERIFY(text(withdrawal).contains("0.49999000 regtest BTC"));
+    QVERIFY(text(withdrawal).contains("A burn does not guarantee a payout."));
+    bool cancelled{false};
+    QTimer::singleShot(0, &withdrawal, [&] {
+        auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!confirm) return;
+        cancelled = confirm->defaultButton() == confirm->button(QMessageBox::Cancel) &&
+            confirm->text().contains("irreversible") && confirm->text().contains(address->text());
+        confirm->reject();
+    });
+    review->click();
+    QVERIFY(cancelled);
+    QCOMPARE(model.wallet().getWalletTxs().size(), size_t{1});
+    address->setText(QString::fromStdString(EncodeParentDestination(WitnessV1Taproot{})));
+    QCOMPARE(address->text().size(), 64);
+    QTRY_VERIFY(review->isEnabled());
+    QVERIFY(address->width() >= address->fontMetrics().horizontalAdvance(address->text()) + 26);
+    Peg::Status state{false, "Unpaid · Deposit unspent"};
+    withdrawal.showStatus(state);
+    QCOMPARE(withdrawal.findChild<QLabel*>("certification")->text(), QString("Not yet certified"));
+    state.certified = true;
+    withdrawal.showStatus(state);
+    QCOMPARE(withdrawal.findChild<QLabel*>("certification")->text(), QString("Certified"));
+    QCOMPARE(withdrawal.findChild<QLabel*>("payout")->text(), state.payout);
+    state.certified = false;
+    state.payout = "Matching Bitcoin payment confirmed";
+    withdrawal.showStatus(state);
+    QCOMPARE(withdrawal.findChild<QLabel*>("certification")->text(), QString("Not yet certified"));
+    QCOMPARE(withdrawal.findChild<QLabel*>("payout")->text(), state.payout);
 }

@@ -164,6 +164,8 @@ BITCOIN_QT_H = \
   qt/utilitydialog.h \
   qt/walletcontroller.h \
   qt/walletframe.h \
+  qt/pegwallet.h \
+  qt/pegdialog.h \
   qt/walletmodel.h \
   qt/walletmodeltransaction.h \
   qt/walletview.h \
@@ -281,6 +283,8 @@ BITCOIN_QT_WALLET_CPP = \
   qt/transactionview.cpp \
   qt/walletcontroller.cpp \
   qt/walletframe.cpp \
+  qt/pegwallet.cpp \
+  qt/pegdialog.cpp \
   qt/walletmodel.cpp \
   qt/walletmodeltransaction.cpp \
   qt/walletview.cpp

@@ -22,6 +22,7 @@
 
 #ifdef ENABLE_WALLET
 #include <qt/askpassphrasedialog.h>
+#include <qt/pegdialog.h>
 #include <qt/walletcontroller.h>
 #include <qt/walletframe.h>
 #include <qt/walletmodel.h>
@@ -533,6 +534,9 @@ void BitcoinGUI::createMenuBar()
         file->addAction(m_load_psbt_action);
         file->addAction(m_load_psbt_clipboard_action);
         file->addSeparator();
+#ifdef ENABLE_WALLET
+        if (Reliquiae::active()) addPegActions(file, walletFrame);
+#endif
     }
     file->addAction(quitAction);
 
@@ -1844,6 +1848,50 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
     if (Reliquiae::active()) {
         steps->push_back({"node-federation", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::FEDERATION); }, node});
     }
+#ifdef ENABLE_WALLET
+    // The regtest launcher supplies a wallet-owned contract and real proofs.
+    // Preview only. Never invoke a signing or confirmation action.
+    if (Reliquiae::active() && qApp->platformName() == "offscreen" && walletFrame &&
+        qEnvironmentVariableIsSet("RELIQUIAE_QT_PEG_SCRIPT")) {
+        steps->clear();
+        const auto script = ParseHex(qgetenv("RELIQUIAE_QT_PEG_SCRIPT").toStdString());
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        for (bool early : {true, false}) {
+            steps->push_back({early ? "deposit-immature" : "deposit", [this, script, early] {
+                gotoReceiveCoinsPage();
+                auto* model = walletFrame->currentWalletModel();
+                if (!model || !Peg::disabledReason(model).isEmpty()) return;
+                auto* dialog = new DepositDialog(*model, walletFrame, CScript(script.begin(), script.end()));
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                dialog->show();
+                dialog->findChild<QLineEdit*>("parentTransaction")->setText(qEnvironmentVariable(early ? "RELIQUIAE_QT_EARLY_TX" : "RELIQUIAE_QT_TX"));
+                dialog->findChild<QLineEdit*>("parentProof")->setText(qEnvironmentVariable(early ? "RELIQUIAE_QT_EARLY_PROOF" : "RELIQUIAE_QT_PROOF"));
+                dialog->findChild<QPushButton*>("pegAction")->click();
+            }, modal});
+        }
+        for (const QString name : {"withdraw", "withdraw-pending", "withdraw-unpaid"}) {
+            steps->push_back({name, [this, name] {
+                gotoSendCoinsPage();
+                auto* model = walletFrame->currentWalletModel();
+                if (!model || !Peg::disabledReason(model).isEmpty()) return;
+                auto* dialog = new WithdrawDialog(*model, walletFrame);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+                dialog->show();
+                if (name != "withdraw") {
+                    const auto id = qEnvironmentVariable(name == "withdraw-pending" ? "RELIQUIAE_QT_PENDING" : "RELIQUIAE_QT_CERTIFIED");
+                    if (auto* menu = dialog->findChild<QMenu*>("burnHistory")) {
+                        for (auto* action : menu->actions()) {
+                            if (action->data().toString() == id) action->trigger();
+                        }
+                    }
+                } else {
+                    dialog->findChild<QLineEdit*>("burnAddress")->setText(qEnvironmentVariable("RELIQUIAE_QT_DESTINATION"));
+                    dialog->findChild<QLineEdit*>("burnAmount")->setText("0.50000000");
+                }
+            }, modal});
+        }
+    }
+#endif
     const bool compact = qEnvironmentVariableIsSet("RELIQUIAE_QT_COMPACT");
     const QSize target = compact ? QSize(1024, 700) : QSize(1280, 800);
     resize(Reliquiae::active() ? target : QSize(1100, 720));
@@ -1859,6 +1907,26 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
             const QString path = dir + "/" + (*steps)[i].name + ".png";
             auto* widget = (*steps)[i].target();
             const bool modal = (*steps)[i].name == "send-confirm" || (*steps)[i].name == "receive-address";
+            const auto& name = (*steps)[i].name;
+            const bool peg = name.startsWith("deposit") || name.startsWith("withdraw");
+            if (peg && widget) {
+                auto* action = widget->findChild<QPushButton*>("pegAction");
+                auto* depth = widget->findChild<QLabel*>("parentDepth");
+                auto* destination = widget->findChild<QLineEdit*>("burnAddress");
+                auto* payout = widget->findChild<QLabel*>("payout");
+                auto* cert = widget->findChild<QLabel*>("certification");
+                const bool history = name.startsWith("withdraw-");
+                const auto expected = name == "withdraw-pending" ? "Not yet certified" : "Certified";
+                if (!action || (!history && !action->isEnabled()) ||
+                    (destination && destination->width() < destination->fontMetrics().horizontalAdvance(destination->text()) + 26) ||
+                    (name.startsWith("deposit") && (!depth || !depth->text().startsWith(name == "deposit" ? "✓  10" : "1 of"))) ||
+                    (history && (!payout || !payout->text().contains("Unpaid") || !cert || cert->text() != expected))) {
+                    qWarning() << "missing peg state:" << path;
+                    widget->close();
+                    Q_EMIT quitRequested();
+                    return;
+                }
+            }
             const bool detail = (*steps)[i].name == "transaction-detail";
             if (!widget || (detail && widget->objectName() != "transactionDetail") || (modal && widget->objectName() != ((*steps)[i].name == "send-confirm" ? "confirmPayment" : "ReceiveRequestDialog"))) {
                 qWarning() << "missing capture target:" << path;
@@ -1872,7 +1940,7 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
                 if (replay && replay->isVisible()) grab().save(path);
                 delete replay;
                 m_status->setTip(height, true, 1, {});
-            } else if (modal || detail || (*steps)[i].name.startsWith("options-") || (*steps)[i].name == "encrypt") {
+            } else if (peg || modal || detail || (*steps)[i].name.startsWith("options-") || (*steps)[i].name == "encrypt") {
                 auto* address = widget->findChild<QLabel*>((*steps)[i].name == "send-confirm" ? "reviewAddress" : "address_content");
                 if (modal && (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
                     address->width() < address->fontMetrics().horizontalAdvance(address->text()))) {
