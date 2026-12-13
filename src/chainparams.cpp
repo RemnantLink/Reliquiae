@@ -6,10 +6,12 @@
 #include <chainparams.h>
 
 #include <chainparamsseeds.h>
+#include <consensus/hybrid_block.h>
 #include <consensus/merkle.h>
 #include <deploymentinfo.h>
 #include <hash.h> // for signet block challenge hash
 #include <issuance.h>
+#include <pqtest_keys.h>
 #include <primitives/transaction.h>
 #include <util/system.h>
 #include <crypto/sha256.h>
@@ -1015,7 +1017,15 @@ public:
             consensus.hybrid_spends = true;
             consensus.has_parent_chain = false;
             parentGenesisBlockHash.SetNull();
-            default_magic_str = "d3c165a9";
+            consensus.block_federation = Consensus::BlockFederation{chain, PQTEST_THRESHOLD, PQTestSigners()};
+            const auto root = hybrid_block::Commitment(*consensus.block_federation);
+            assert(root);
+            // The legacy script is deliberately unspendable. Dynafed carries
+            // its P2WSH commitment, checked natively from height one.
+            default_signblockscript = HexStr(CScript() << OP_RETURN << ToByteVector(*root));
+            consensus.max_block_signature_size = PQTEST_WITNESS_BYTES;
+            consensus.start_p2wsh_script = true;
+            default_magic_str = "d3c265a9";
             nDefaultPort = 19432;
             bech32_hrp = "rpq";
             blech32_hrp = "rlpq";
@@ -1023,13 +1033,14 @@ public:
         }
         UpdateFromArgs(args);
         if (consensus.hybrid_spends) {
+            consensus.first_extension_space.clear(); // No inherited dummy PAK keys.
             consensus.genesis_subsidy = 50 * COIN;
             // Bind v3 and suite 1 even against older Elements builds that
             // interpret the same chain name as a generic custom chain.
             const auto commit = CommitToArguments(consensus, strNetworkID);
             genesis = CreateGenesisBlock(consensus, CScript() << commit << OP_3 << OP_1,
                                          CScript(OP_RETURN), 1296688602, 2, 0x207fffff, 1, 0);
-            assert(genesis.GetHash() == uint256S("cb8b98cdbe40a5d465de3317a646e40706767f47ce3593f71f5e182d1c74f53e"));
+            assert(genesis.GetHash() == uint256S("7ee023d456a90c0e3ac10cfca7add07f271a0be224ae54c1712a71fd2b52d898"));
         } else {
             SetGenesisBlock();
         }
@@ -1667,4 +1678,5 @@ void SelectParams(const std::string& network)
 {
     SelectBaseParams(network);
     globalChainParams = CreateChainParams(gArgs, network);
+    g_pqtest_headers = globalChainParams->GetConsensus().block_federation.has_value();
 }

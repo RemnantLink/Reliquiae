@@ -3,6 +3,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <block_proof.h>
+#include <consensus/hybrid_block.h>
 #include <pow.h>
 
 #include <chain.h>
@@ -47,6 +49,7 @@ static bool CheckProofGeneric(const CBlockHeader& block, const uint32_t max_bloc
 
 bool CheckProof(const CBlockHeader& block, const Consensus::Params& params)
 {
+    if (params.block_federation) return hybrid_block::Verify(block, params);
     if (g_signed_blocks) {
         const DynaFedParams& dynafed_params = block.m_dynafed_params;
         if (dynafed_params.IsNull()) {

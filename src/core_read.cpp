@@ -214,6 +214,7 @@ bool DecodeHexBlockHeader(CBlockHeader& header, const std::string& hex_header)
     CDataStream ser_header(header_data, SER_NETWORK, PROTOCOL_VERSION);
     try {
         ser_header >> header;
+        if (g_pqtest_headers && !ser_header.empty()) return false;
     } catch (const std::exception&) {
         return false;
     }
@@ -229,6 +230,7 @@ bool DecodeHexBlk(CBlock& block, const std::string& strHexBlk)
     CDataStream ssBlock(blockData, SER_NETWORK, PROTOCOL_VERSION);
     try {
         ssBlock >> block;
+        if (g_pqtest_headers && !ssBlock.empty()) return false;
     }
     catch (const std::exception&) {
         return false;

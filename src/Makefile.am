@@ -123,6 +123,7 @@ BITCOIN_CORE_H = \
   blindpsbt.h \
   blockencodings.h \
   blockfilter.h \
+  pqtest_keys.h \
   block_proof.h \
   chain.h \
   chainparams.h \
@@ -574,6 +575,8 @@ libelements_consensus_a_SOURCES = \
   pubkey.cpp \
   pubkey.h \
   script/bitcoinconsensus.cpp \
+  consensus/hybrid_block.cpp \
+  consensus/hybrid_block.h \
   script/hybrid.cpp \
   script/hybrid.h \
   script/mldsa_verify.c \

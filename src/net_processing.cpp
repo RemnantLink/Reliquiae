@@ -109,7 +109,12 @@ static const int MAX_BLOCKS_IN_TRANSIT_PER_PEER = 16;
 static constexpr auto BLOCK_STALLING_TIMEOUT{2s};
 /** Number of headers sent in one getheaders result. We rely on the assumption that if a peer sends
  *  less than this number, we reached its tip. Changing this value is a protocol upgrade. */
-static const unsigned int MAX_HEADERS_RESULTS = 2000;
+static unsigned int MaxHeadersResults(const CChainParams& params)
+{
+    // At most 128 * (10,289-byte header + empty tx count) plus framing.
+    // Use this same page boundary for serving, parsing and continuing sync.
+    return params.GetConsensus().block_federation ? 128 : 2000;
+}
 /** Maximum depth of blocks we're willing to serve as compact blocks to peers
  *  when requested. For older blocks, a regular BLOCK response will be sent. */
 static const int MAX_CMPCTBLOCK_DEPTH = 5;
@@ -2233,7 +2238,7 @@ void PeerManagerImpl::ProcessHeadersMessage(CNode& pfrom, const Peer& peer,
         //   headers at this point. Our logic is slightly more complex, to work around an apparent
         //   bug in the Bitcoin Core state machine, where we can end up downloading headers from
         ///  lots of peers at the same time by accident.
-        if (nCount == MAX_HEADERS_RESULTS) {
+        if (nCount == MaxHeadersResults(m_chainparams)) {
             if (all_duplicate && !nodestate->fSyncStarted) {
                 // In this case two things are true:
                 // 1) This node's most recent batch of headers only included ones we already had.
@@ -2309,9 +2314,8 @@ void PeerManagerImpl::ProcessHeadersMessage(CNode& pfrom, const Peer& peer,
         }
         // If we're in IBD, we want outbound peers that will serve us a useful
         // chain. Disconnect peers that are on chains with insufficient work.
-        if (m_chainman.ActiveChainstate().IsInitialBlockDownload() && nCount != MAX_HEADERS_RESULTS) {
-            // When nCount < MAX_HEADERS_RESULTS, we know we have no more
-            // headers to fetch from this peer.
+        if (m_chainman.ActiveChainstate().IsInitialBlockDownload() && nCount != MaxHeadersResults(m_chainparams)) {
+            // A short page indicates the peer has no more headers.
             if (nodestate->pindexBestKnownBlock && nodestate->pindexBestKnownBlock->nChainWork < nMinimumChainWork) {
                 // This peer has too little work on their headers chain to help
                 // us sync -- disconnect if it is an outbound disconnection
@@ -3305,7 +3309,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
         // we must use CBlocks, as CBlockHeaders won't include the 0x00 nTx count at the end
         std::vector<CBlock> vHeaders;
-        int nLimit = MAX_HEADERS_RESULTS;
+        int nLimit = MaxHeadersResults(m_chainparams);
         LogPrint(BCLog::NET, "getheaders %d to %s from peer=%d\n", (pindex ? pindex->nHeight : -1), hashStop.IsNull() ? "end" : hashStop.ToString(), pfrom.GetId());
         for (; pindex; pindex = m_chainman.ActiveChain().Next(pindex))
         {
@@ -3904,16 +3908,18 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
         // Bypass the normal CBlock deserialization, as we don't want to risk deserializing 2000 full blocks.
         unsigned int nCount = ReadCompactSize(vRecv);
-        if (nCount > MAX_HEADERS_RESULTS) {
+        if (nCount > MaxHeadersResults(m_chainparams)) {
             Misbehaving(pfrom.GetId(), 20, strprintf("headers message size = %u", nCount));
             return;
         }
         headers.resize(nCount);
         for (unsigned int n = 0; n < nCount; n++) {
             vRecv >> headers[n];
-            ReadCompactSize(vRecv); // ignore tx count; assume it is 0.
+            const auto tx_count = ReadCompactSize(vRecv);
+            if (m_chainparams.GetConsensus().block_federation && tx_count != 0) return;
         }
 
+        if (m_chainparams.GetConsensus().block_federation && !vRecv.empty()) return;
         return ProcessHeadersMessage(pfrom, *peer, headers, /*via_compact_block=*/false);
     }
 
@@ -3927,6 +3933,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
 
         std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
         vRecv >> *pblock;
+        if (m_chainparams.GetConsensus().block_federation && !vRecv.empty()) return;
 
         LogPrint(BCLog::NET, "received block %s peer=%d\n", pblock->GetHash().ToString(), pfrom.GetId());
 

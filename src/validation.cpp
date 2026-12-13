@@ -59,6 +59,7 @@
 #include <warnings.h>
 
 // ELEMENTS
+#include <consensus/hybrid_block.h>
 #include <block_proof.h> // CheckChallenge, CheckProof
 #include <dynafed.h>
 
@@ -3729,6 +3730,11 @@ static bool ContextualCheckDynaFedHeader(const CBlockHeader& block, BlockValidat
 
     const DynaFedParams& dynafed_params = block.m_dynafed_params;
 
+    // Also cover unsigned templates, where proof checking is skipped.
+    if (params.GetConsensus().block_federation && !hybrid_block::CheckPolicy(block, params.GetConsensus())) {
+        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "invalid-dyna-fed", "pqtest requires fixed federation parameters");
+    }
+
     // Dynamic blocks must at least publish current signblockscript in full
     if (dynafed_params.m_current.IsNull()) {
         return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "invalid-dyna-fed", "dynamic block headers must have non-empty current signblockscript field");
@@ -3984,6 +3990,10 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
     }
     if (hash != chainparams.GetConsensus().hashGenesisBlock) {
         if (miSelf != m_blockman.m_block_index.end()) {
+            // A known unsigned ID does not authenticate a replacement witness.
+            if (chainparams.GetConsensus().block_federation && !CheckBlockHeader(block, state, chainparams.GetConsensus())) {
+                return false;
+            }
             // Block header is already known.
             CBlockIndex* pindex = miSelf->second;
             if (duplicate) {

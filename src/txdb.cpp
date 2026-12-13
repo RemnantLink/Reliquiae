@@ -416,8 +416,9 @@ bool CBlockTreeDB::LoadBlockIndexGuts(const Consensus::Params& consensusParams, 
                 n_total++;
 
                 const uint256 block_hash = pindexNew->GetBlockHash();
-                // Only validate one of every 1000 block header for sanity check
-                if (pindexNew->nHeight % 1000 == 0 &&
+                // Recheck every pqtest certificate before trimming. Other
+                // chains keep the existing one-in-1000 sanity check.
+                if ((consensusParams.block_federation || pindexNew->nHeight % 1000 == 0) &&
                         block_hash != consensusParams.hashGenesisBlock &&
                         !CheckProof(pindexNew->GetBlockHeader(), consensusParams)) {
                     return error("%s: CheckProof: %s, %s", __func__, block_hash.ToString(), pindexNew->ToString());

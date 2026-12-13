@@ -15,6 +15,41 @@
 // Globals to avoid circular dependencies.
 extern bool g_con_blockheightinheader;
 extern bool g_signed_blocks;
+extern bool g_pqtest_headers;
+
+// Bound allocation before reading untrusted header fields. Never take limits
+// from the header itself. Exact sizes and policy are checked in CheckProof.
+constexpr uint8_t PQTEST_THRESHOLD = 3;
+constexpr size_t PQTEST_WITNESS_BYTES = 1 + 2 + PQTEST_THRESHOLD * (1 + 64 + 3 + 3309);
+
+template <typename Stream, typename Bytes>
+void ReadPQHeaderBytes(Stream& stream, Bytes& bytes, size_t limit)
+{
+    const size_t size = ReadCompactSize(stream);
+    if (size > limit) throw std::ios_base::failure("oversized pqtest header field");
+    bytes.resize(size);
+    stream.read(AsWritableBytes(Span{bytes.data(), size}));
+}
+
+template <typename Stream>
+void ReadSignblockWitness(Stream& stream, CScriptWitness& witness)
+{
+    auto& stack = witness.stack;
+    if (!g_pqtest_headers) {
+        stream >> stack;
+        return;
+    }
+    const size_t count = ReadCompactSize(stream);
+    if (count > 1 + 2 * PQTEST_THRESHOLD) throw std::ios_base::failure("oversized pqtest certificate");
+    stack.resize(count);
+    size_t remaining = PQTEST_WITNESS_BYTES - GetSizeOfCompactSize(count);
+    for (auto& item : stack) {
+        ReadPQHeaderBytes(stream, item, remaining);
+        const size_t cost = GetSizeOfCompactSize(item.size()) + item.size();
+        if (cost > remaining) throw std::ios_base::failure("oversized pqtest certificate");
+        remaining -= cost;
+    }
+}
 
 class CProof
 {
@@ -33,7 +68,12 @@ public:
     }
 
     template <typename Stream>
-    inline void Unserialize(Stream& s) const {
+    inline void Unserialize(Stream& s) {
+        if (g_pqtest_headers) {
+            ReadPQHeaderBytes(s, challenge, 34);
+            if (!(s.GetType() & SER_GETHASH)) ReadPQHeaderBytes(s, solution, 0);
+            return;
+        }
         s >> *(CScriptBase*)(&challenge);
         if (!(s.GetType() & SER_GETHASH))
             s >> *(CScriptBase*)(&solution);
@@ -107,6 +147,18 @@ public:
     template <typename Stream>
     inline void Unserialize(Stream& s) {
         s >> m_serialize_type;
+        if (g_pqtest_headers && (m_serialize_type == 1 || m_serialize_type == 2)) {
+            ReadPQHeaderBytes(s, m_signblockscript, 34);
+            s >> m_signblock_witness_limit;
+            if (m_serialize_type == 1) {
+                s >> m_elided_root;
+            } else {
+                ReadPQHeaderBytes(s, m_fedpeg_program, 34);
+                ReadPQHeaderBytes(s, m_fedpegscript, 1);
+                if (ReadCompactSize(s) != 0) throw std::ios_base::failure("pqtest extension space");
+            }
+            return;
+        }
         switch(m_serialize_type) {
             case 0:
                 /* Null entry, used to signal "no vote" proposal */
@@ -284,6 +336,11 @@ public:
         // or the signed bit which is invalid in Bitcoin
         bool is_dyna = false;
         int32_t nVersion;
+        if (g_pqtest_headers) {
+            proof.SetNull();
+            m_dynafed_params = {};
+            m_signblock_witness.stack.clear();
+        }
         s >> nVersion;
         is_dyna = nVersion < 0;
         this->nVersion = ~DYNAFED_HF_MASK & nVersion;
@@ -296,7 +353,7 @@ public:
             s >> m_dynafed_params;
             // We do not serialize witness for hashes, or weight calculation
             if (!(s.GetType() & SER_GETHASH) && fAllowWitness) {
-                s >> m_signblock_witness.stack;
+                ReadSignblockWitness(s, m_signblock_witness);
             }
         } else {
             s >> hashPrevBlock;
@@ -389,6 +446,7 @@ public:
         block.nNonce         = nNonce;
         block.proof          = proof;
         block.m_dynafed_params  = m_dynafed_params;
+        if (g_pqtest_headers) block.m_signblock_witness = m_signblock_witness;
         return block;
     }
 

@@ -11,6 +11,7 @@
 
 bool g_con_blockheightinheader = false;
 bool g_signed_blocks = false;
+bool g_pqtest_headers = false;
 
 std::string CProof::ToString() const
 {

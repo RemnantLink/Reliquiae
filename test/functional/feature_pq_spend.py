@@ -13,6 +13,7 @@ from test_framework.messages import (
     CBlock, COutPoint, CTransaction, CTxIn, CTxInWitness, CTxOut, CTxOutWitness,
     from_hex, ser_string, ser_string_vector,
 )
+from test_framework.pq_block import GENESIS, TestFederation
 from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
@@ -48,7 +49,6 @@ def recommit(block):
     coinbase.rehash()
     block.hashMerkleRoot = block.calc_merkle_root()
     block.rehash()
-    return block.serialize().hex()
 
 
 class HybridSpendTest(BitcoinTestFramework):
@@ -83,13 +83,15 @@ class HybridSpendTest(BitcoinTestFramework):
         util.node_fastmerkle = node
         assert_equal(node.getblockchaininfo()['chain'], self.chain)
         genesis = bytes.fromhex(node.getblockhash(0))[::-1]
-        assert_equal(genesis[::-1].hex(), 'cb8b98cdbe40a5d465de3317a646e40706767f47ce3593f71f5e182d1c74f53e')
+        assert_equal(genesis[::-1].hex(), GENESIS)
         mlpk = self.ml([])
         commitment = TaggedHash('Reliquiae/PQTest/Key/v1', genesis + bytes([1, 1]) + XONLY + mlpk)
         address = encode_segwit_address('rpq', 3, commitment)
         script = b'\x53\x20' + commitment
         assert_equal(node.validateaddress(address)['scriptPubKey'], script.hex())
-        first = self.generatetoaddress(node, 101, address)[0]
+        self.federation = TestFederation(self.config)
+        first = self.federation.generate(node, 101, script)[0]
+        self.sync_all()
         coinbase = from_hex(CBlock(), node.getblock(first, 0)).vtx[0]
         coinbase.rehash()
         prev = coinbase.vout[0]
@@ -128,13 +130,14 @@ class HybridSpendTest(BitcoinTestFramework):
 
         block = from_hex(CBlock(), node.getnewblockhex())
         block.vtx.append(invalid)
-        invalid_hex = recommit(block)
+        recommit(block)
+        invalid_hex = self.federation.sign(block)
         reason = node.submitblock(invalid_hex)
         assert reason and 'invalid ML-DSA-65' in reason, reason
         # Use a distinct header in case compact relay already delivered the
         # first one. Parallel validation reports a generic queue failure.
         block.nTime += 1
-        assert_equal(self.nodes[1].submitblock(block.serialize().hex()), 'block-validation-failed')
+        assert_equal(self.nodes[1].submitblock(self.federation.sign(block)), 'block-validation-failed')
         assert_equal(node.getblockcount(), 101)
         assert_equal(node.sendrawtransaction(tx.serialize().hex()), tx.hash)
         self.sync_mempools()
@@ -144,12 +147,13 @@ class HybridSpendTest(BitcoinTestFramework):
         stale = from_hex(CBlock(), node.getnewblockhex())
         assert_equal(len(stale.vtx), 2)
         stale.vtx[1] = invalid
-        assert_equal(node.submitblock(stale.serialize().hex()), 'bad-witness-merkle-match')
-        self.generatetoaddress(node, 1, address)
+        assert_equal(node.submitblock(self.federation.sign(stale)), 'bad-witness-merkle-match')
+        self.federation.generate(node, 1, script)
+        self.sync_all()
         assert node.gettxout(tx.hash, 0)
-        self.check_budget(node, address, genesis, tx)
+        self.check_budget(node, script, genesis, tx)
 
-    def check_budget(self, node, address, genesis, funding):
+    def check_budget(self, node, script, genesis, funding):
         # Nine independent transactions. The lower-fee final input would put
         # the template two checks over budget, while still below 4 MWU.
         self.log.info('Testing 512 and 513 hybrid inputs')
@@ -161,7 +165,8 @@ class HybridSpendTest(BitcoinTestFramework):
         split.vout.append(CTxOut(50000 + remainder, b'', prev.nAsset))
         self.sign(split, [prev], genesis)
         node.sendrawtransaction(split.serialize().hex())
-        self.generatetoaddress(node, 1, address)
+        self.federation.generate(node, 1, script)
+        self.sync_all()
         for start in range(0, 513, 64):
             tx = CTransaction()
             tx.vin = [CTxIn(COutPoint(split.sha256, j)) for j in range(start, min(start + 64, 513))]
@@ -174,10 +179,13 @@ class HybridSpendTest(BitcoinTestFramework):
         block = from_hex(CBlock(), node.getnewblockhex())
         assert_equal(sum(len(t.vin) for t in block.vtx[1:]), 512)
         block.vtx.append(tx)
-        assert_equal(node.submitblock(recommit(block)), 'bad-blk-hybrid-checks')
-        self.generatetoaddress(node, 1, address, sync_fun=self.sync_blocks)
+        recommit(block)
+        assert_equal(node.submitblock(self.federation.sign(block)), 'bad-blk-hybrid-checks')
+        self.federation.generate(node, 1, script)
+        self.sync_blocks()
         assert_equal(node.getrawmempool(), [tx.hash])
-        self.generatetoaddress(node, 1, address)
+        self.federation.generate(node, 1, script)
+        self.sync_all()
         assert_equal(node.getrawmempool(), [])
 
 

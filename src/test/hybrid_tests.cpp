@@ -126,8 +126,8 @@ BOOST_AUTO_TEST_CASE(acvp_mldsa65)
 BOOST_AUTO_TEST_CASE(fixed_vectors_and_shape)
 {
     Spend s;
-    BOOST_CHECK_EQUAL(HexStr(s.script), "5320802a7b7ad8e26762936707991acd3f72ff397e2e195ae02d7468533c753d47ab");
-    BOOST_CHECK_EQUAL(HexStr(hybrid::SignatureHash(s.data, 0)), "cf4a2add699d72a035235395a723526aa53101742f5b1aae7136b8d0a8377670");
+    BOOST_CHECK_EQUAL(HexStr(s.script), "532045091b34877388d15ec6db118240e922f772b6671787e39126ad072e4db35216");
+    BOOST_CHECK_EQUAL(HexStr(hybrid::SignatureHash(s.data, 0)), "dcc5e0adce733f43854f35797a3d66b51c11f71a2124e4adff5ce011d6a4f595");
     BOOST_CHECK_EQUAL(GetSerializeSize(s.witness.stack), hybrid::WITNESS_BYTES);
     static_assert(MAX_SCRIPT_ELEMENT_SIZE == 520);
     auto signed_tx = s.tx;
@@ -149,7 +149,11 @@ BOOST_AUTO_TEST_CASE(fixed_vectors_and_shape)
     const auto wrapped = GetScriptForDestination(ScriptHash{s.script});
     BOOST_CHECK_EQUAL(s.Check(s.witness, wrapped, CScript() << Bytes(s.script.begin(), s.script.end())), SCRIPT_ERR_HYBRID_NESTED);
     // Same keys with suite byte 2. There is no suite negotiation or fallback.
-    const auto suite2 = ParseHex("315fd22a3396288ff9acba7dd0b86fbe3b5ae3521d8c5f0a6f72cdd11a444b05");
+    auto h = TaggedHash("Reliquiae/PQTest/Key/v1");
+    h << s.genesis << uint8_t{2} << hybrid::POLICY_AND_ALL;
+    h.write(AsBytes(Span{keys[0]}));
+    h.write(AsBytes(Span{keys[1]}));
+    const auto suite2 = ToByteVector(h.GetSHA256());
     BOOST_CHECK_EQUAL(s.Check(s.witness, CScript() << OP_3 << suite2), SCRIPT_ERR_HYBRID_KEY);
     for (int n : {31, 33}) {
         CScript wrong = CScript() << OP_3 << Bytes(n, 1);
@@ -232,7 +236,7 @@ BOOST_AUTO_TEST_CASE(chain_isolation)
     BOOST_CHECK(!Params().GetConsensus().has_parent_chain);
     BOOST_CHECK_EQUAL(Params().GetDefaultPort(), 19432);
     BOOST_CHECK_EQUAL(BaseParams().RPCPort(), 19431);
-    BOOST_CHECK_EQUAL(HexStr(Params().MessageStart()), "d3c165a9");
+    BOOST_CHECK_EQUAL(HexStr(Params().MessageStart()), "d3c265a9");
     BOOST_CHECK_EQUAL(Params().Bech32HRP(), "rpq");
     ArgsManager overrides;
     overrides.ForceSetArg("-con_has_parent_chain", "1");

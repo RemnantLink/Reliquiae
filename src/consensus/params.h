@@ -8,6 +8,8 @@
 
 #include <asset.h>
 #include <optional>
+#include <string>
+#include <vector>
 #include <uint256.h>
 #include <limits>
 
@@ -78,11 +80,23 @@ struct BIP9Deployment {
     static constexpr int64_t NEVER_ACTIVE = -2;
 };
 
+struct BlockSigner {
+    std::vector<unsigned char> xonly;
+    std::vector<unsigned char> mlpk;
+};
+
+struct BlockFederation {
+    std::string chain_id;
+    uint8_t threshold;
+    std::vector<BlockSigner> signers;
+};
+
 /**
  * Parameters that influence chain consensus.
  */
 struct Params {
     uint256 hashGenesisBlock;
+    std::optional<BlockFederation> block_federation; // Fixed hybrid policy on pqtest only.
     bool hybrid_spends{false}; // Native v3 from genesis on reliquiae-pqtest only.
     int nSubsidyHalvingInterval;
     /* Block hash that is excepted from BIP16 enforcement */

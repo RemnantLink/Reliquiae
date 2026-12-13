@@ -524,7 +524,8 @@ public:
             }
             if (is_dyna) {
                 READWRITE(obj.m_dynafed_params.value());
-                READWRITE(obj.m_signblock_witness.value().stack);
+                SER_READ(obj, ReadSignblockWitness(s, obj.m_signblock_witness.value()));
+                SER_WRITE(obj, s << obj.m_signblock_witness.value().stack);
             } else {
                 READWRITE(obj.proof.value());
             }
