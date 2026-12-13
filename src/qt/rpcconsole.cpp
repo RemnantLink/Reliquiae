@@ -6,6 +6,7 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <qt/reliquiaestyle.h>
 #include <qt/rpcconsole.h>
 #include <qt/forms/ui_debugwindow.h>
 
@@ -478,6 +479,10 @@ RPCConsole::RPCConsole(interfaces::Node& node, const PlatformStyle *_platformSty
     platformStyle(_platformStyle)
 {
     ui->setupUi(this);
+    if (Reliquiae::active()) {
+        ui->label_alerts->setStyleSheet({});
+        Reliquiae::trackLayout(ui->tabWidget);
+    }
     QSettings settings;
 #ifdef ENABLE_WALLET
     if (WalletModel::isWalletEnabled()) {
@@ -531,7 +536,7 @@ RPCConsole::RPCConsole(interfaces::Node& node, const PlatformStyle *_platformSty
     ui->peerHighBandwidthLabel->setToolTip(ui->peerHighBandwidthLabel->toolTip().arg(hb_list));
     ui->dataDir->setToolTip(ui->dataDir->toolTip().arg(QString(nonbreaking_hyphen) + "datadir"));
     ui->blocksDir->setToolTip(ui->blocksDir->toolTip().arg(QString(nonbreaking_hyphen) + "blocksdir"));
-    ui->openDebugLogfileButton->setToolTip(ui->openDebugLogfileButton->toolTip().arg(PACKAGE_NAME));
+    ui->openDebugLogfileButton->setToolTip(ui->openDebugLogfileButton->toolTip().arg(Reliquiae::productName()));
 
     if (platformStyle->getImagesOnButtons()) {
         ui->openDebugLogfileButton->setIcon(platformStyle->SingleColorIcon(":/icons/export"));
@@ -696,6 +701,16 @@ void RPCConsole::setClientModel(ClientModel *model, int bestblock_height, int64_
             ui->peerWidget->setColumnWidth(PeerTableModel::Address, ADDRESS_COLUMN_WIDTH);
             ui->peerWidget->setColumnWidth(PeerTableModel::Subversion, SUBVERSION_COLUMN_WIDTH);
             ui->peerWidget->setColumnWidth(PeerTableModel::Ping, PING_COLUMN_WIDTH);
+            if (Reliquiae::active()) {
+                auto* header = ui->peerWidget->horizontalHeader();
+                header->setDefaultSectionSize(82);
+                ui->peerWidget->setColumnWidth(PeerTableModel::NetNodeId, 68);
+                ui->peerWidget->setColumnWidth(PeerTableModel::Address, 164);
+                ui->peerWidget->setColumnWidth(PeerTableModel::Network, 100);
+                ui->peerWidget->setColumnWidth(PeerTableModel::Ping, 70);
+                ui->peerWidget->setColumnWidth(PeerTableModel::Subversion, 162);
+                ui->peerWidget->verticalHeader()->setDefaultSectionSize(42);
+            }
         }
         ui->peerWidget->horizontalHeader()->setStretchLastSection(true);
         ui->peerWidget->setItemDelegateForColumn(PeerTableModel::NetNodeId, new PeerIdViewDelegate(this));
@@ -878,8 +893,7 @@ void RPCConsole::clear(bool keep_prompt)
 #else
     QFontInfo fixedFontInfo(GUIUtil::fixedPitchFont());
 #endif
-    ui->messagesWidget->document()->setDefaultStyleSheet(
-        QString(
+    QString console_style = QString(
                 "table { }"
                 "td.time { color: #808080; font-size: %2; padding-top: 3px; } "
                 "td.message { font-family: %1; font-size: %2; white-space:pre-wrap; } "
@@ -887,8 +901,12 @@ void RPCConsole::clear(bool keep_prompt)
                 "td.cmd-error { color: red; } "
                 ".secwarning { color: red; }"
                 "b { color: #006060; } "
-            ).arg(fixedFontInfo.family(), QString("%1pt").arg(consoleFontSize))
-        );
+            ).arg(fixedFontInfo.family(), QString("%1pt").arg(consoleFontSize));
+    if (Reliquiae::active()) {
+        console_style.replace("#808080", Reliquiae::muted().name()).replace("#006060", Reliquiae::accent().name())
+            .replace("color: red", "color: " + Reliquiae::attention().name());
+    }
+    ui->messagesWidget->document()->setDefaultStyleSheet(console_style);
 
     static const QString welcome_message =
         /*: RPC console welcome message.
@@ -903,7 +921,7 @@ void RPCConsole::clear(bool keep_prompt)
            "%7WARNING: Scammers have been active, telling users to type"
            " commands here, stealing their wallet contents. Do not use this console"
            " without fully understanding the ramifications of a command.%8")
-            .arg(PACKAGE_NAME,
+            .arg(Reliquiae::productName(),
                  "<b>" + ui->clearButton->shortcut().toString(QKeySequence::NativeText) + "</b>",
                  "<b>" + ui->fontBiggerButton->shortcut().toString(QKeySequence::NativeText) + "</b>",
                  "<b>" + ui->fontSmallerButton->shortcut().toString(QKeySequence::NativeText) + "</b>",

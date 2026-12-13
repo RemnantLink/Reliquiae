@@ -129,8 +129,13 @@ void setupAddressWidget(QValidatedLineEdit *widget, QWidget *parent)
     widget->setFont(fixedPitchFont());
     // We don't want translators to use own addresses in translations
     // and this is the only place, where this address is supplied.
-    widget->setPlaceholderText(QObject::tr("Enter a Liquid address (e.g. %1)").arg(
-        QString::fromStdString(DummyAddress(Params()))));
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
+        widget->setPlaceholderText(QObject::tr("Enter a Reliquiae test address"));
+        widget->setToolTip(widget->placeholderText());
+    } else {
+        widget->setPlaceholderText(QObject::tr("Enter a Liquid address (e.g. %1)").arg(
+            QString::fromStdString(DummyAddress(Params()))));
+    }
     widget->setValidator(new BitcoinAddressEntryValidator(parent));
     widget->setCheckValidator(new BitcoinAddressCheckValidator(parent));
 }

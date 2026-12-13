@@ -16,6 +16,7 @@
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/rpcconsole.h>
 #include <qt/utilitydialog.h>
 
@@ -47,6 +48,7 @@
 #include <QCursor>
 #include <QDateTime>
 #include <QDragEnterEvent>
+#include <QKeyEvent>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
@@ -63,6 +65,7 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -137,6 +140,21 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
 
     // Create application menu bar
     createMenuBar();
+    if (Reliquiae::active()) {
+        setMenuWidget(Reliquiae::header(!enableWallet, appMenuBar));
+        if (enableWallet) {
+            rpcConsole->setWindowTitle(Reliquiae::title(tr("Reliquiae Node")));
+            auto* layout = static_cast<QVBoxLayout*>(rpcConsole->layout());
+            layout->setContentsMargins(0, 0, 0, 0);
+            layout->setSpacing(0);
+            QMenuBar* node_menu{nullptr};
+            if (!appMenuBar->isNativeMenuBar()) {
+                node_menu = new QMenuBar(rpcConsole);
+                node_menu->addActions(appMenuBar->actions());
+            }
+            layout->insertWidget(0, Reliquiae::header(true, node_menu));
+        }
+    }
 
     // Create the toolbars
     createToolBars();
@@ -194,14 +212,21 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
     // as they make the text unreadable (workaround for issue #1071)
     // See https://doc.qt.io/qt-5/gallery.html
     QString curStyle = QApplication::style()->metaObject()->className();
-    if(curStyle == "QWindowsStyle" || curStyle == "QWindowsXPStyle")
+    if (!Reliquiae::active() && (curStyle == "QWindowsStyle" || curStyle == "QWindowsXPStyle"))
     {
         progressBar->setStyleSheet("QProgressBar { background-color: #e8e8e8; border: 1px solid grey; border-radius: 7px; padding: 1px; text-align: center; } QProgressBar::chunk { background: QLinearGradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 #FF8000, stop: 1 orange); border-radius: 7px; margin: 0px; }");
     }
 
-    statusBar()->addWidget(progressBarLabel);
-    statusBar()->addWidget(progressBar);
-    statusBar()->addPermanentWidget(frameBlocks);
+    if (Reliquiae::active()) {
+        frameBlocks->setParent(this);
+        frameBlocks->hide();
+        progressBarLabel->setParent(frameBlocks);
+        createReliquiaeStatus();
+    } else {
+        statusBar()->addWidget(progressBarLabel);
+        statusBar()->addWidget(progressBar);
+        statusBar()->addPermanentWidget(frameBlocks);
+    }
 
     // Install event filter to be able to catch status tip events (QEvent::StatusTip)
     this->installEventFilter(this);
@@ -244,6 +269,43 @@ BitcoinGUI::~BitcoinGUI()
     delete rpcConsole;
 }
 
+void BitcoinGUI::createReliquiaeStatus()
+{
+    m_status = new Reliquiae::Status(enableWallet);
+    auto* layout = static_cast<QHBoxLayout*>(m_status->layout());
+    layout->insertWidget(3, labelProxyIcon);
+    progressBar->setMaximumWidth(110);
+    progressBar->setTextVisible(false);
+    layout->insertWidget(4, progressBar);
+    if (enableWallet) {
+        layout->insertWidget(3, unitDisplayControl);
+        m_status->encryption->hide();
+        connect(m_status->encryption, &QToolButton::clicked, this, [this] {
+            openOptionsDialogWithTab(OptionsDialog::TAB_WALLET);
+        });
+        m_node_status = new Reliquiae::Status(false);
+        rpcConsole->layout()->addWidget(m_node_status);
+    }
+    for (auto* bar : {m_status, m_node_status}) {
+        if (!bar) continue;
+        auto info = [this] {
+            rpcConsole->setTabFocus(RPCConsole::TabTypes::INFO);
+            showDebugWindow();
+        };
+        connect(bar->network, &QToolButton::clicked, this, info);
+        connect(bar->block, &QToolButton::clicked, this, info);
+        connect(bar->sync, &QToolButton::clicked, this, [this, info] {
+            if (progressBar->isHidden()) return info();
+            GUIUtil::bringToFront(this);
+            showModalOverlay();
+        });
+        connect(bar->connections, &QToolButton::clicked, this, [this, bar] {
+            GUIUtil::PopupMenu(m_network_context_menu, bar->connections->mapToGlobal(QPoint(0, 0)));
+        });
+    }
+    statusBar()->addPermanentWidget(m_status, 1);
+}
+
 void BitcoinGUI::createActions()
 {
     QActionGroup *tabGroup = new QActionGroup(this);
@@ -257,14 +319,14 @@ void BitcoinGUI::createActions()
     tabGroup->addAction(overviewAction);
 
     sendCoinsAction = new QAction(platformStyle->SingleColorIcon(":/icons/send"), tr("&Send"), this);
-    sendCoinsAction->setStatusTip(tr("Send coins to a %1 address").arg("Liquid"));
+    sendCoinsAction->setStatusTip(tr("Send coins to a %1 address").arg(Reliquiae::active() ? "Reliquiae" : "Liquid"));
     sendCoinsAction->setToolTip(sendCoinsAction->statusTip());
     sendCoinsAction->setCheckable(true);
     sendCoinsAction->setShortcut(QKeySequence(Qt::ALT + Qt::Key_2));
     tabGroup->addAction(sendCoinsAction);
 
     receiveCoinsAction = new QAction(platformStyle->SingleColorIcon(":/icons/receiving_addresses"), tr("&Receive"), this);
-    receiveCoinsAction->setStatusTip(tr("Request payments (generates QR codes and %1 addresses)").arg("Liquid"));
+    receiveCoinsAction->setStatusTip(tr("Request payments (generates QR codes and %1 addresses)").arg(Reliquiae::active() ? "Reliquiae" : "Liquid"));
     receiveCoinsAction->setToolTip(receiveCoinsAction->statusTip());
     receiveCoinsAction->setCheckable(true);
     receiveCoinsAction->setShortcut(QKeySequence(Qt::ALT + Qt::Key_3));
@@ -294,15 +356,15 @@ void BitcoinGUI::createActions()
     quitAction->setStatusTip(tr("Quit application"));
     quitAction->setShortcut(QKeySequence(Qt::CTRL + Qt::Key_Q));
     quitAction->setMenuRole(QAction::QuitRole);
-    aboutAction = new QAction(tr("&About %1").arg(PACKAGE_NAME), this);
-    aboutAction->setStatusTip(tr("Show information about %1").arg(PACKAGE_NAME));
+    aboutAction = new QAction(tr("&About %1").arg(Reliquiae::productName()), this);
+    aboutAction->setStatusTip(tr("Show information about %1").arg(Reliquiae::productName()));
     aboutAction->setMenuRole(QAction::AboutRole);
     aboutAction->setEnabled(false);
     aboutQtAction = new QAction(tr("About &Qt"), this);
     aboutQtAction->setStatusTip(tr("Show information about Qt"));
     aboutQtAction->setMenuRole(QAction::AboutQtRole);
     optionsAction = new QAction(tr("&Options…"), this);
-    optionsAction->setStatusTip(tr("Modify configuration options for %1").arg(PACKAGE_NAME));
+    optionsAction->setStatusTip(tr("Modify configuration options for %1").arg(Reliquiae::productName()));
     optionsAction->setMenuRole(QAction::PreferencesRole);
     optionsAction->setEnabled(false);
 
@@ -314,9 +376,9 @@ void BitcoinGUI::createActions()
     changePassphraseAction = new QAction(tr("&Change Passphrase…"), this);
     changePassphraseAction->setStatusTip(tr("Change the passphrase used for wallet encryption"));
     signMessageAction = new QAction(tr("Sign &message…"), this);
-    signMessageAction->setStatusTip(tr("Sign messages with your %1 addresses to prove you own them").arg("Liquid"));
+    signMessageAction->setStatusTip(tr("Sign messages with your %1 addresses to prove you own them").arg(Reliquiae::active() ? "Reliquiae" : "Liquid"));
     verifyMessageAction = new QAction(tr("&Verify message…"), this);
-    verifyMessageAction->setStatusTip(tr("Verify messages to ensure they were signed with specified %1 addresses").arg("Liquid"));
+    verifyMessageAction->setStatusTip(tr("Verify messages to ensure they were signed with specified %1 addresses").arg(Reliquiae::active() ? "Reliquiae" : "Liquid"));
     m_load_psbt_action = new QAction(tr("&Load PSET from file…"), this);
     m_load_psbt_action->setStatusTip(tr("Load Partially Signed Elements Transaction"));
     m_load_psbt_clipboard_action = new QAction(tr("Load PSET from &clipboard…"), this);
@@ -350,7 +412,7 @@ void BitcoinGUI::createActions()
 
     showHelpMessageAction = new QAction(tr("&Command-line options"), this);
     showHelpMessageAction->setMenuRole(QAction::NoRole);
-    showHelpMessageAction->setStatusTip(tr("Show the %1 help message to get a list with possible command-line options").arg(PACKAGE_NAME));
+    showHelpMessageAction->setStatusTip(tr("Show the %1 help message to get a list with possible command-line options").arg(Reliquiae::productName()));
 
     m_mask_values_action = new QAction(tr("&Mask values"), this);
     m_mask_values_action->setShortcut(QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_M));
@@ -434,7 +496,7 @@ void BitcoinGUI::createMenuBar()
     appMenuBar = new QMenuBar();
 #else
     // Get the main window's menu bar on other platforms
-    appMenuBar = menuBar();
+    appMenuBar = Reliquiae::active() ? new QMenuBar(this) : menuBar();
 #endif
 
     // Configure the menus
@@ -496,7 +558,7 @@ void BitcoinGUI::createMenuBar()
     if (walletFrame) {
 #ifdef Q_OS_MAC
         window_menu->addSeparator();
-        QAction* main_window_action = window_menu->addAction(tr("Main Window"));
+        QAction* main_window_action = window_menu->addAction(Reliquiae::active() ? tr("&Wallet") : tr("Main Window"));
         connect(main_window_action, &QAction::triggered, [this] {
             GUIUtil::bringToFront(this);
         });
@@ -516,6 +578,14 @@ void BitcoinGUI::createMenuBar()
         });
     }
 
+    if (Reliquiae::active()) {
+        window_menu->addSeparator();
+        m_sync_progress = window_menu->addAction(tr("&Sync progress"), this, [this] {
+            GUIUtil::bringToFront(this);
+            showModalOverlay();
+        });
+        m_sync_progress->setEnabled(false);
+    }
     QMenu *help = appMenuBar->addMenu(tr("&Help"));
     help->addAction(showHelpMessageAction);
     help->addSeparator();
@@ -536,6 +606,20 @@ void BitcoinGUI::createToolBars()
         toolbar->addAction(receiveCoinsAction);
         toolbar->addAction(historyAction);
         overviewAction->setChecked(true);
+        if (Reliquiae::active()) {
+            toolbar->setIconSize(QSize(18, 18));
+            toolbar->setFloatable(false);
+            Reliquiae::trackLayout(toolbar);
+            for (auto* action : toolbar->actions()) {
+                auto* button = toolbar->widgetForAction(action);
+                button->setFocusPolicy(Qt::StrongFocus);
+                button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+            }
+            auto* leading = new QWidget;
+            leading->setObjectName("navMargin");
+            toolbar->insertWidget(overviewAction, leading);
+            updateNavigationIcons();
+        }
 
 #ifdef ENABLE_WALLET
         QWidget *spacer = new QWidget();
@@ -543,6 +627,7 @@ void BitcoinGUI::createToolBars()
         toolbar->addWidget(spacer);
 
         m_wallet_selector = new QComboBox();
+        if (Reliquiae::active()) m_wallet_selector->setAccessibleName(tr("Wallet"));
         m_wallet_selector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         connect(m_wallet_selector, qOverload<int>(&QComboBox::currentIndexChanged), this, &BitcoinGUI::setCurrentWalletBySelectorIndex);
 
@@ -555,6 +640,11 @@ void BitcoinGUI::createToolBars()
 
         m_wallet_selector_label_action->setVisible(false);
         m_wallet_selector_action->setVisible(false);
+        if (Reliquiae::active()) {
+            auto* trailing = new QWidget;
+            trailing->setObjectName("navMargin");
+            toolbar->addWidget(trailing);
+        }
 #endif
     }
 }
@@ -677,6 +767,12 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     wallet_view->setPrivacy(isPrivacyModeActivated());
     const QString display_name = walletModel->getDisplayName();
     m_wallet_selector->addItem(display_name, QVariant::fromValue(walletModel));
+    if (m_status) {
+        m_wallet_selector_label_action->setVisible(false);
+        m_wallet_selector_action->setVisible(true);
+        m_wallet_selector->setItemIcon(m_wallet_selector->count() - 1, m_network_style->getAppIcon());
+        updateWalletStatus();
+    }
 }
 
 void BitcoinGUI::removeWallet(WalletModel* walletModel)
@@ -697,6 +793,10 @@ void BitcoinGUI::removeWallet(WalletModel* walletModel)
     }
     rpcConsole->removeWallet(walletModel);
     walletFrame->removeWallet(walletModel);
+    if (m_status) {
+        m_wallet_selector_action->setVisible(m_wallet_selector->count() > 0);
+        updateWalletStatus();
+    }
     updateWindowTitle();
 }
 
@@ -752,7 +852,7 @@ void BitcoinGUI::createTrayIcon()
 #ifndef Q_OS_MAC
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
         trayIcon = new QSystemTrayIcon(m_network_style->getTrayAndWindowIcon(), this);
-        QString toolTip = tr("%1 client").arg(PACKAGE_NAME) + " " + m_network_style->getTitleAddText();
+        QString toolTip = tr("%1 client").arg(Reliquiae::productName()) + " " + m_network_style->getTitleAddText();
         trayIcon->setToolTip(toolTip);
     }
 #endif
@@ -926,7 +1026,7 @@ void BitcoinGUI::updateNetworkState()
 
     if (m_node.getNetworkActive()) {
         //: A substring of the tooltip.
-        tooltip = tr("%n active connection(s) to %1 network", "", count).arg("Liquid");
+        tooltip = tr("%n active connection(s) to %1 network", "", count).arg(Reliquiae::active() ? "Reliquiae" : "Liquid");
     } else {
         //: A substring of the tooltip.
         tooltip = tr("Network activity disabled.");
@@ -939,6 +1039,11 @@ void BitcoinGUI::updateNetworkState()
               tr("Click for more actions.") + QLatin1String("</nobr>");
     connectionsControl->setToolTip(tooltip);
 
+    for (auto* bar : {m_status, m_node_status}) {
+        if (!bar) continue;
+        bar->setConnections(count, m_node.getNetworkActive());
+        bar->connections->setToolTip(tooltip);
+    }
     connectionsControl->setThemedPixmap(icon, STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
 }
 
@@ -1104,12 +1209,17 @@ void BitcoinGUI::setNumBlocks(int count, const QDateTime& blockDate, double nVer
     labelBlocksIcon->setToolTip(tooltip);
     progressBarLabel->setToolTip(tooltip);
     progressBar->setToolTip(tooltip);
+    if (m_status && !header) {
+        m_status->setTip(count, progressBar->isHidden(), nVerificationProgress, tooltip);
+        if (m_node_status) m_node_status->setTip(count, progressBar->isHidden(), nVerificationProgress, tooltip);
+        m_sync_progress->setEnabled(!progressBar->isHidden());
+    }
 }
 
 void BitcoinGUI::message(const QString& title, QString message, unsigned int style, bool* ret, const QString& detailed_message)
 {
     // Default title. On macOS, the window title is ignored (as required by the macOS Guidelines).
-    QString strTitle{PACKAGE_NAME};
+    QString strTitle{Reliquiae::productName()};
     // Default to information icon
     int nMBoxIcon = QMessageBox::Information;
     int nNotifyIcon = Notificator::Information;
@@ -1166,15 +1276,24 @@ void BitcoinGUI::message(const QString& title, QString message, unsigned int sty
     }
 }
 
-void BitcoinGUI::changeEvent(QEvent *e)
+void BitcoinGUI::updateNavigationIcons()
 {
-    if (e->type() == QEvent::PaletteChange) {
+    if (Reliquiae::active()) {
+        overviewAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Overview));
+        sendCoinsAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Send));
+        receiveCoinsAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Receive));
+        historyAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Transactions));
+    } else {
         overviewAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/overview")));
         sendCoinsAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/send")));
         receiveCoinsAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/receiving_addresses")));
         historyAction->setIcon(platformStyle->SingleColorIcon(QStringLiteral(":/icons/history")));
     }
+}
 
+void BitcoinGUI::changeEvent(QEvent *e)
+{
+    if (e->type() == QEvent::PaletteChange && historyAction) updateNavigationIcons();
     QMainWindow::changeEvent(e);
 
 #ifndef Q_OS_MAC // Ignored on Mac
@@ -1289,6 +1408,21 @@ void BitcoinGUI::setHDStatus(bool privkeyDisabled, int hdEnabled)
 
 void BitcoinGUI::setEncryptionStatus(int status)
 {
+    if (m_status && status == WalletModel::NoKeys) {
+        m_status->encryption->hide();
+    } else if (m_status) {
+        auto* button = m_status->encryption;
+        const bool locked = status == WalletModel::Locked;
+        button->show();
+        button->setProperty("locked", locked);
+        button->setIcon(Reliquiae::icon(locked ? Reliquiae::Symbol::Locked : Reliquiae::Symbol::Open));
+        button->setText(status == WalletModel::Unencrypted ? tr("Wallet unencrypted") :
+                        locked ? tr("Wallet encrypted") : tr("Wallet unlocked"));
+        const auto description = status == WalletModel::Unencrypted ? tr("Wallet is unencrypted") :
+            locked ? tr("Wallet is encrypted and locked") : tr("Wallet is encrypted and unlocked");
+        button->setAccessibleDescription(description);
+        button->setToolTip(description);
+    }
     switch(status)
     {
     case WalletModel::NoKeys:
@@ -1328,6 +1462,7 @@ void BitcoinGUI::updateWalletStatus()
 
     WalletView * const walletView = walletFrame->currentWalletView();
     if (!walletView) {
+        if (m_status) m_status->encryption->hide();
         return;
     }
     WalletModel * const walletModel = walletView->getWalletModel();
@@ -1356,7 +1491,7 @@ void BitcoinGUI::updateProxyIcon()
 
 void BitcoinGUI::updateWindowTitle()
 {
-    QString window_title = PACKAGE_NAME;
+    QString window_title = Reliquiae::productName();
 #ifdef ENABLE_WALLET
     if (walletFrame) {
         WalletModel* const wallet_model = walletFrame->currentWalletModel();
@@ -1365,7 +1500,9 @@ void BitcoinGUI::updateWindowTitle()
         }
     }
 #endif
-    if (!m_network_style->getTitleAddText().isEmpty()) {
+    if (Reliquiae::active()) {
+        window_title = Reliquiae::title(enableWallet ? window_title : tr("Reliquiae Node"));
+    } else if (!m_network_style->getTitleAddText().isEmpty()) {
         window_title += " - " + m_network_style->getTitleAddText();
     }
     setWindowTitle(window_title);
@@ -1482,6 +1619,11 @@ UnitDisplayStatusBarControl::UnitDisplayStatusBarControl(const PlatformStyle *pl
     {
         max_width = qMax(max_width, GUIUtil::TextWidth(fm, BitcoinUnits::longName(unit)));
     }
+    if (Reliquiae::active()) {
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(tr("Display unit"));
+        setCursor(Qt::PointingHandCursor);
+    }
     setMinimumSize(max_width, 0);
     setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     setStyleSheet(QString("QLabel { color : %1 }").arg(m_platform_style->SingleColor().name()));
@@ -1491,6 +1633,15 @@ UnitDisplayStatusBarControl::UnitDisplayStatusBarControl(const PlatformStyle *pl
 void UnitDisplayStatusBarControl::mousePressEvent(QMouseEvent *event)
 {
     onDisplayUnitsClicked(event->pos());
+}
+
+void UnitDisplayStatusBarControl::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Space) {
+        onDisplayUnitsClicked(QPoint(0, 0));
+        return;
+    }
+    QLabel::keyPressEvent(event);
 }
 
 void UnitDisplayStatusBarControl::changeEvent(QEvent* e)
@@ -1571,8 +1722,10 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
     steps->push_back({"node-console", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::CONSOLE); }, node});
     steps->push_back({"node-traffic", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::GRAPH); }, node});
     steps->push_back({"node-peers", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::PEERS); }, node});
-    resize(1100, 720);
-    rpcConsole->resize(1000, 680);
+    const bool compact = qEnvironmentVariableIsSet("RELIQUIAE_QT_COMPACT");
+    const QSize target = compact ? QSize(1024, 700) : QSize(1280, 800);
+    resize(Reliquiae::active() ? target : QSize(1100, 720));
+    rpcConsole->resize(Reliquiae::active() ? target : QSize(1000, 680));
     auto next = std::make_shared<std::function<void(size_t)>>();
     *next = [this, dir, steps, next](size_t i) {
         if (i == steps->size()) {
@@ -1582,7 +1735,12 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
         (*steps)[i].select();
         QTimer::singleShot(800, this, [this, dir, steps, next, i] {
             const QString path = dir + "/" + (*steps)[i].name + ".png";
-            if (!(*steps)[i].target()->grab().save(path)) qWarning() << "screenshot failed:" << path;
+            auto* widget = (*steps)[i].target();
+            if (Reliquiae::active() && !widget->windowTitle().endsWith(Reliquiae::SUFFIX)) {
+                qWarning() << "missing test network suffix:" << path;
+            } else if (!widget->grab().save(path)) {
+                qWarning() << "screenshot failed:" << path;
+            }
             (*next)(i + 1);
         });
     };

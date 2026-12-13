@@ -43,6 +43,7 @@ public:
     enum Tab {
         TAB_MAIN,
         TAB_NETWORK,
+        TAB_WALLET,
     };
 
     void setModel(OptionsModel *model);

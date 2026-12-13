@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <qt/platformstyle.h>
+#include <qt/reliquiaestyle.h>
 
 #include <QApplication>
 #include <QColor>
@@ -77,11 +78,12 @@ PlatformStyle::PlatformStyle(const QString &_name, bool _imagesOnButtons, bool _
 
 QColor PlatformStyle::TextColor() const
 {
-    return QApplication::palette().color(QPalette::WindowText);
+    return Reliquiae::active() ? Reliquiae::muted() : QApplication::palette().color(QPalette::WindowText);
 }
 
 QColor PlatformStyle::SingleColor() const
 {
+    if (Reliquiae::active()) return Reliquiae::accent();
     if (colorizeIcons) {
         const QColor colorHighlightBg(QApplication::palette().color(QPalette::Highlight));
         const QColor colorHighlightFg(QApplication::palette().color(QPalette::HighlightedText));

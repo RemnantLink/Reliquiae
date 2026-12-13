@@ -6,6 +6,7 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <qt/reliquiaestyle.h>
 #include <qt/optionsdialog.h>
 #include <qt/forms/ui_optionsdialog.h>
 
@@ -37,6 +38,23 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     mapper(nullptr)
 {
     ui->setupUi(this);
+    if (Reliquiae::active()) {
+        auto* row = new QHBoxLayout;
+        auto* label = new QLabel(tr("&Appearance"));
+        auto* appearance = new QComboBox;
+        appearance->addItem(tr("System default"), "system");
+        appearance->addItem(tr("Light"), "light");
+        appearance->addItem(tr("Dark"), "dark");
+        appearance->setCurrentIndex(qMax(0, appearance->findData(QSettings().value("appearance", "system"))));
+        label->setBuddy(appearance);
+        row->addWidget(label);
+        row->addWidget(appearance);
+        ui->verticalLayout_Display->insertLayout(2, row);
+        connect(this, &QDialog::accepted, this, [appearance] {
+            QSettings().setValue("appearance", appearance->currentData());
+            Reliquiae::applyAppearance();
+        });
+    }
 
     ui->coinControlFeatures->setEnabled(false);
 
@@ -104,12 +122,12 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     /* Display elements init */
     QDir translations(":translations");
 
-    ui->bitcoinAtStartup->setToolTip(ui->bitcoinAtStartup->toolTip().arg(PACKAGE_NAME));
-    ui->bitcoinAtStartup->setText(ui->bitcoinAtStartup->text().arg(PACKAGE_NAME));
+    ui->bitcoinAtStartup->setToolTip(ui->bitcoinAtStartup->toolTip().arg(Reliquiae::productName()));
+    ui->bitcoinAtStartup->setText(ui->bitcoinAtStartup->text().arg(Reliquiae::productName()));
 
-    ui->openBitcoinConfButton->setToolTip(ui->openBitcoinConfButton->toolTip().arg(PACKAGE_NAME));
+    ui->openBitcoinConfButton->setToolTip(ui->openBitcoinConfButton->toolTip().arg(Reliquiae::productName()));
 
-    ui->lang->setToolTip(ui->lang->toolTip().arg(PACKAGE_NAME));
+    ui->lang->setToolTip(ui->lang->toolTip().arg(Reliquiae::productName()));
     ui->lang->addItem(QString("(") + tr("default") + QString(")"), QVariant(""));
     for (const QString &langStr : translations.entryList())
     {
@@ -227,6 +245,7 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
     QWidget *tab_widget = nullptr;
     if (tab == OptionsDialog::Tab::TAB_NETWORK) tab_widget = ui->tabNetwork;
     if (tab == OptionsDialog::Tab::TAB_MAIN) tab_widget = ui->tabMain;
+    if (tab == OptionsDialog::Tab::TAB_WALLET) tab_widget = ui->tabWallet;
     if (tab_widget && ui->tabWidget->currentWidget() != tab_widget) {
         ui->tabWidget->setCurrentWidget(tab_widget);
     }

@@ -18,6 +18,8 @@ public:
 private Q_SLOTS:
     void optionTests();
     void displayUnits();
+    void customUnitLabel();
+    void networkStatus();
 
 private:
     interfaces::Node& m_node;

@@ -6,6 +6,7 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <qt/reliquiaestyle.h>
 #include <qt/splashscreen.h>
 
 #include <clientversion.h>
@@ -41,7 +42,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     devicePixelRatio = static_cast<QGuiApplication*>(QCoreApplication::instance())->devicePixelRatio();
 
     // define text to place
-    QString titleText       = PACKAGE_NAME;
+    QString titleText       = Reliquiae::productName();
     QString versionText     = QString("Version %1").arg(QString::fromStdString(FormatFullVersion()));
     QString copyrightText   = QString::fromUtf8(CopyrightHolders(strprintf("\xc2\xA9 %u-%u ", 2009, COPYRIGHT_YEAR)).c_str());
     QString titleAddText    = networkStyle->getTitleAddText();
@@ -63,7 +64,12 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     gradient.setColorAt(0, Qt::white);
     gradient.setColorAt(1, QColor(247,247,247));
     QRect rGradient(QPoint(0,0), splashSize);
-    pixPaint.fillRect(rGradient, gradient);
+    if (Reliquiae::active()) {
+        pixPaint.fillRect(rGradient, Reliquiae::surface());
+        pixPaint.setPen(Reliquiae::muted());
+    } else {
+        pixPaint.fillRect(rGradient, gradient);
+    }
 
     // draw the bitcoin icon, expected size of PNG: 1024x1024
     int _32 = 32 / devicePixelRatio;

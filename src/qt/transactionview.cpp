@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <qt/transactionview.h>
+#include <qt/reliquiaestyle.h>
 
 #include <qt/addresstablemodel.h>
 #include <qt/bitcoinunits.h>
@@ -218,6 +219,20 @@ void TransactionView::setModel(WalletModel *_model)
         transactionProxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
         transactionProxyModel->setSortRole(Qt::EditRole);
         transactionView->setModel(transactionProxyModel);
+        if (Reliquiae::active()) {
+            auto* header = transactionView->horizontalHeader();
+            header->setStretchLastSection(false);
+            header->setSectionResizeMode(TransactionTableModel::ToAddress, QHeaderView::Stretch);
+            transactionView->verticalHeader()->setDefaultSectionSize(42);
+            if (!QSettings().contains("TransactionViewHeaderState")) {
+                transactionView->setColumnWidth(TransactionTableModel::Date, 180);
+                transactionView->setColumnWidth(TransactionTableModel::Type, 150);
+                transactionView->setColumnWidth(TransactionTableModel::Amount, 200);
+            }
+            amountWidget->setFixedWidth(140);
+            typeWidget->setFixedWidth(155);
+            layout()->setSpacing(12);
+        }
         transactionView->sortByColumn(TransactionTableModel::Date, Qt::DescendingOrder);
 
         if (_model->getOptionsModel())

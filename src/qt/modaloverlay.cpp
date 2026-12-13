@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <qt/modaloverlay.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/forms/ui_modaloverlay.h>
 
 #include <chainparams.h>
@@ -21,6 +22,11 @@ layerIsVisible(false),
 userClosed(false)
 {
     ui->setupUi(this);
+    if (Reliquiae::active()) {
+        ui->bgWidget->setStyleSheet({});
+        ui->contentWidget->setStyleSheet({});
+        ui->infoText->setText(tr("Recent transactions and balances may be incomplete while your wallet synchronizes with the Reliquiae test network."));
+    }
     connect(ui->closeButton, &QPushButton::clicked, this, &ModalOverlay::closeClicked);
     if (parent) {
         parent->installEventFilter(this);
@@ -31,7 +37,7 @@ userClosed(false)
     setVisible(false);
     if (!enable_wallet) {
         ui->infoText->setVisible(false);
-        ui->infoTextStrong->setText(tr("%1 is currently syncing.  It will download headers and blocks from peers and validate them until reaching the tip of the block chain.").arg(PACKAGE_NAME));
+        ui->infoTextStrong->setText(tr("%1 is currently syncing.  It will download headers and blocks from peers and validate them until reaching the tip of the block chain.").arg(Reliquiae::productName()));
     }
 
     m_animation.setTargetObject(this);

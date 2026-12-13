@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <qt/reliquiaestyle.h>
 #include <qt/walletview.h>
 
 #include <qt/addressbookpage.h>
@@ -71,6 +72,16 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     usedReceivingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::ReceivingTab, this);
     usedReceivingAddressesPage->setModel(walletModel->getAddressTableModel());
 
+    if (Reliquiae::active()) {
+        Reliquiae::stylePage(overviewPage, tr("Overview"));
+        Reliquiae::stylePage(sendCoinsPage, tr("Send"));
+        Reliquiae::stylePage(receiveCoinsPage, tr("Receive"));
+        Reliquiae::stylePage(transactionsPage, tr("Transactions"));
+        for (auto* frame : receiveCoinsPage->findChildren<QFrame*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (frame->layout()) frame->setProperty("card", true);
+        }
+        sendCoinsPage->findChild<QFrame*>("frameFee")->setProperty("card", true);
+    }
     addWidget(overviewPage);
     addWidget(transactionsPage);
     addWidget(receiveCoinsPage);

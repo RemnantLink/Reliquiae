@@ -6,6 +6,7 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <qt/reliquiaestyle.h>
 #include <qt/bitcoin.h>
 
 #include <chainparams.h>
@@ -487,6 +488,12 @@ int GuiMain(int argc, char* argv[])
 #endif
 
     BitcoinApplication app;
+    // Keep disposable offscreen runs independent of desktop settings.
+    const auto capture_dir = qEnvironmentVariable("RELIQUIAE_QT_SCREENSHOT_DIR");
+    if (app.platformName() == "offscreen" && !capture_dir.isEmpty()) {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, capture_dir);
+    }
     GUIUtil::LoadFont(QStringLiteral(":/fonts/monospace"));
 
     /// 2. Parse command-line options. We do this after qt in order to show an error if there are problems parsing these
@@ -573,6 +580,11 @@ int GuiMain(int argc, char* argv[])
     assert(!networkStyle.isNull());
     // Allow for separate UI settings for testnets
     QApplication::setApplicationName(networkStyle->getAppName());
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
+        QApplication::setApplicationDisplayName("Reliquiae");
+        QApplication::setWindowIcon(networkStyle->getAppIcon());
+        Reliquiae::install();
+    }
     // Re-initialize translations after changing application name (language in network-specific settings can be different)
     initTranslations(qtTranslatorBase, qtTranslator, translatorBase, translator);
 

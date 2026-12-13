@@ -8,6 +8,7 @@
 
 #include <chainparams.h>
 #include <fs.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/intro.h>
 #include <qt/forms/ui_intro.h>
 
@@ -129,16 +130,19 @@ Intro::Intro(QWidget *parent, int64_t blockchain_size_gb, int64_t chain_state_si
     m_prune_target_gb{GetPruneTargetGB()}
 {
     ui->setupUi(this);
-    ui->welcomeLabel->setText(ui->welcomeLabel->text().arg(PACKAGE_NAME));
-    ui->storageLabel->setText(ui->storageLabel->text().arg(PACKAGE_NAME));
+    const bool pq = Params().NetworkIDString() == CBaseChainParams::PQTEST;
+    const QString product = pq ? "Reliquiae" : PACKAGE_NAME;
+    if (pq) setWindowTitle(Reliquiae::title(tr("Welcome to Reliquiae")));
+    ui->welcomeLabel->setText(ui->welcomeLabel->text().arg(product));
+    ui->storageLabel->setText(ui->storageLabel->text().arg(product));
 
     ui->lblExplanation1->setText(ui->lblExplanation1->text()
-        .arg(PACKAGE_NAME)
+        .arg(product)
         .arg(m_blockchain_size_gb)
         .arg(2009)
-        .arg(tr("Liquid"))
+        .arg(pq ? tr("Reliquiae test network") : tr("Liquid"))
     );
-    ui->lblExplanation2->setText(ui->lblExplanation2->text().arg(PACKAGE_NAME));
+    ui->lblExplanation2->setText(ui->lblExplanation2->text().arg(product));
 
     const int min_prune_target_GB = std::ceil(MIN_DISK_SPACE_FOR_BLOCK_FILES / 1e9);
     ui->pruneGB->setRange(min_prune_target_GB, std::numeric_limits<int>::max());
@@ -228,7 +232,7 @@ bool Intro::showIfNeeded(bool& did_show_intro, int64_t& prune_MiB)
         /* If current default data directory does not exist, let the user choose one */
         Intro intro(0, Params().AssumedBlockchainSize(), Params().AssumedChainStateSize());
         intro.setDataDirectory(dataDir);
-        intro.setWindowIcon(QIcon(":icons/bitcoin"));
+        intro.setWindowIcon(QIcon(Params().NetworkIDString() == CBaseChainParams::PQTEST ? ":/icons/reliquiae" : ":/icons/bitcoin"));
         did_show_intro = true;
 
         while(true)
@@ -389,7 +393,7 @@ void Intro::UpdatePruneLabels(bool prune_checked)
         //: Explanatory text on the capability of the current prune target.
         tr("(sufficient to restore backups %n day(s) old)", "", expected_backup_days));
     ui->sizeWarningLabel->setText(
-        tr("%1 will download and store a copy of the Bitcoin block chain.").arg(PACKAGE_NAME) + " " +
+        (Params().NetworkIDString() == CBaseChainParams::PQTEST ? tr("Reliquiae will download and store the test blockchain.") : tr("%1 will download and store a copy of the Bitcoin block chain.").arg(PACKAGE_NAME)) + " " +
         storageRequiresMsg.arg(m_required_space_gb) + " " +
         tr("The wallet will also be stored in this directory.")
     );

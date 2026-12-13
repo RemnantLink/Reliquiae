@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <qt/transactiontablemodel.h>
+#include <qt/reliquiaestyle.h>
 
 #include <qt/addresstablemodel.h>
 #include <qt/clientmodel.h>
@@ -584,6 +585,12 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
     case Qt::TextAlignmentRole:
         return column_alignments[index.column()];
     case Qt::ForegroundRole:
+        if (Reliquiae::active()) {
+            if (!rec->status.countsForBalance) return Reliquiae::attention();
+            if (index.column() == Amount && rec->amount > 0) return Reliquiae::success();
+            if (index.column() == ToAddress && addressColor(rec).isValid()) return Reliquiae::muted();
+            return {};
+        }
         // Use the "danger" color for abandoned transactions
         if(rec->status.status == TransactionStatus::Abandoned)
         {
@@ -668,6 +675,9 @@ QVariant TransactionTableModel::headerData(int section, Qt::Orientation orientat
     {
         if(role == Qt::DisplayRole)
         {
+            if (Reliquiae::active() && section == Amount) {
+                return BitcoinUnits::getAmountColumnTitle(walletModel->getOptionsModel()->getDisplayUnit());
+            }
             return columns[section];
         }
         else if (role == Qt::TextAlignmentRole)
@@ -708,6 +718,7 @@ QModelIndex TransactionTableModel::index(int row, int column, const QModelIndex 
 
 void TransactionTableModel::updateDisplayUnit()
 {
+    if (Reliquiae::active()) Q_EMIT headerDataChanged(Qt::Horizontal, Amount, Amount);
     // emit dataChanged to update Amount column with the current unit
     Q_EMIT dataChanged(index(0, Amount), index(priv->size()-1, Amount));
 }

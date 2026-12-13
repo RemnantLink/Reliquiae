@@ -4,6 +4,7 @@
 
 #include <interfaces/node.h>
 #include <qt/trafficgraphwidget.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/clientmodel.h>
 
 #include <QPainter>
@@ -63,11 +64,11 @@ void TrafficGraphWidget::paintPath(QPainterPath &path, QQueue<float> &samples)
 void TrafficGraphWidget::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
+    painter.fillRect(rect(), Reliquiae::active() ? Reliquiae::surface() : QColor(Qt::black));
 
     if(fMax <= 0.0f) return;
 
-    QColor axisCol(Qt::gray);
+    QColor axisCol(Reliquiae::active() ? Reliquiae::muted() : QColor(Qt::gray));
     int h = height() - YMARGIN * 2;
     painter.setPen(axisCol);
     painter.drawLine(XMARGIN, YMARGIN + h, width() - XMARGIN, YMARGIN + h);
@@ -106,15 +107,15 @@ void TrafficGraphWidget::paintEvent(QPaintEvent *)
     if(!vSamplesIn.empty()) {
         QPainterPath p;
         paintPath(p, vSamplesIn);
-        painter.fillPath(p, QColor(0, 255, 0, 128));
-        painter.setPen(Qt::green);
+        if (!Reliquiae::active()) painter.fillPath(p, QColor(0, 255, 0, 128));
+        painter.setPen(Reliquiae::active() ? Reliquiae::accent() : QColor(Qt::green));
         painter.drawPath(p);
     }
     if(!vSamplesOut.empty()) {
         QPainterPath p;
         paintPath(p, vSamplesOut);
-        painter.fillPath(p, QColor(255, 0, 0, 128));
-        painter.setPen(Qt::red);
+        if (!Reliquiae::active()) painter.fillPath(p, QColor(255, 0, 0, 128));
+        painter.setPen(Reliquiae::active() ? Reliquiae::success() : QColor(Qt::red));
         painter.drawPath(p);
     }
 }

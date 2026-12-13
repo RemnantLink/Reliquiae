@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <qt/reliquiaestyle.h>
 #include <qt/networkstyle.h>
 
 #include <qt/guiconstants.h>
@@ -31,7 +32,7 @@ NetworkStyle::NetworkStyle(const QString &_appName, const int iconColorHueShift,
     titleAddText(qApp->translate("SplashScreen", _titleAddText))
 {
     // load pixmap
-    QPixmap pixmap(":/icons/bitcoin");
+    QPixmap pixmap(appName == "Reliquiae" ? ":/icons/reliquiae" : ":/icons/bitcoin");
 
     if(iconColorHueShift != 0 && iconColorSaturationReduction != 0)
     {
@@ -81,6 +82,9 @@ NetworkStyle::NetworkStyle(const QString &_appName, const int iconColorHueShift,
 
 const NetworkStyle* NetworkStyle::instantiate(const std::string& networkId)
 {
+    if (networkId == CBaseChainParams::PQTEST) {
+        return new NetworkStyle("Reliquiae", 0, 0, Reliquiae::SUFFIX);
+    }
     std::string titleAddText = networkId == "liquidv1" ? "" : strprintf("[%s]", networkId);
     for (const auto& network_style : network_styles) {
         if (networkId == network_style.networkId)

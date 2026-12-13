@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <qt/reliquiaestyle.h>
 #include <qt/overviewpage.h>
 #include <qt/forms/ui_overviewpage.h>
 
@@ -81,9 +82,13 @@ public:
 
         painter->setPen(foreground);
         QRect boundingRect;
+        if (Reliquiae::active()) address = painter->fontMetrics().elidedText(address, Qt::ElideMiddle, addressRect.width());
         painter->drawText(addressRect, Qt::AlignLeft | Qt::AlignVCenter, address, &boundingRect);
 
-        if(amount < 0)
+        if (Reliquiae::active()) {
+            foreground = !confirmed ? Reliquiae::attention() : amount > 0 ? Reliquiae::success() : option.palette.color(QPalette::Text);
+        }
+        else if(amount < 0)
         {
             foreground = COLOR_NEGATIVE;
         }
@@ -145,6 +150,27 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     txdelegate(new TxViewDelegate(platformStyle, this))
 {
     ui->setupUi(this);
+    if (Reliquiae::active()) {
+        ui->labelAlerts->setStyleSheet({});
+        ui->labelWalletStatus->setToolTip(tr("The wallet is synchronizing with the Reliquiae test network."));
+        ui->labelTransactionsStatus->setToolTip(ui->labelWalletStatus->toolTip());
+        ui->verticalLayout_4->setStretch(1, 1);
+        ui->verticalLayout_4->setSpacing(24);
+        ui->gridLayout->setColumnStretch(1, 1);
+        ui->frame->setProperty("card", true);
+        ui->frame_2->setProperty("card", true);
+        ui->label_4->setProperty("heading", true);
+        ui->label_5->setProperty("heading", true);
+        ui->scrollArea->setMinimumSize(0, 0);
+        // Reuse both existing frames and let the balance grid follow its viewport.
+        ui->horizontalLayout->addLayout(ui->verticalLayout_2->takeAt(1)->layout());
+        ui->horizontalLayout->setStretch(0, 42);
+        ui->horizontalLayout->setStretch(1, 58);
+        auto* contents = new QVBoxLayout(ui->scrollAreaWidgetContents);
+        contents->setContentsMargins(0, 0, 0, 0);
+        contents->addWidget(ui->gridLayout->parentWidget());
+        contents->addStretch();
+    }
 
     m_balances.balance[::policyAsset] = -1;
 

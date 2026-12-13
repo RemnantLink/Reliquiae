@@ -1,0 +1,100 @@
+QWidget { color: @ink; selection-background-color: @tint; selection-color: @accent; }
+QWidget:disabled { color: @muted; }
+QMainWindow, QDialog, RPCConsole { background: @canvas; }
+QMenuBar, QMenu, QFrame#brandBar, QToolBar, QStatusBar, QFrame#networkStatus {
+    background: @surface; color: @ink; border: 0;
+}
+QFrame#brandBar, QToolBar { border-bottom: 1px solid @line; }
+QMenuBar::item { font-size: 14px; padding: 8px 10px; background: transparent; }
+QMenu { border: 1px solid @edge; padding: 5px; }
+QMenu::item { padding: 7px 24px; }
+QMenu::item:selected, QMenuBar::item:selected { background: @tint; color: @accent; }
+QMenu::separator { height: 1px; background: @line; margin: 4px; }
+QLabel#brand { font-size: 20px; font-weight: bold; }
+QLabel#testNetwork { font-size: 13px; font-weight: 600; color: @accent; }
+QLabel#pageHeading { font-size: 28px; font-weight: 600; }
+QLabel[heading=true] { font-size: 18px; font-weight: 600; }
+QToolBar { spacing: 12px; padding: 0; }
+QToolBar[compact=true] { spacing: 5px; }
+QToolBar QToolButton, RPCConsole QTabBar::tab {
+    background: @surface; color: @muted; border-radius: 0; padding: 3px 16px 0;
+    border: 0; border-bottom: 3px solid transparent; font-size: 15px; font-weight: 600;
+}
+QToolBar[compact=true] QToolButton { padding: 3px 12px 0; }
+RPCConsole QTabWidget { background: @surface; }
+RPCConsole QTabWidget::tab-bar { left: 49px; }
+RPCConsole QTabWidget::pane { border: 1px solid @line; background: @surface; border-radius: 13px; margin: 26px 49px; }
+RPCConsole QTabWidget[compact=true]::pane { margin: 20px 28px; }
+RPCConsole QTabWidget[compact=true]::tab-bar { left: 28px; }
+RPCConsole QTabBar::tab { min-height: 57px; min-width: 120px; }
+RPCConsole QTabWidget::pane { padding: 5px; }
+QWidget[widePage=true] QLineEdit, QWidget[widePage=true] QComboBox,
+QWidget[widePage=true] QAbstractSpinBox { min-height: 38px; }
+QWidget[widePage=true] QAbstractSpinBox QLineEdit { min-height: 0; }
+RPCConsole QTabWidget[compact=true] QTabBar::tab { min-height: 49px; }
+QToolBar QToolButton:!checked { background: transparent; }
+QToolBar QToolButton:hover, RPCConsole QTabBar::tab:hover { background: @subtle; }
+QToolBar QToolButton:checked, RPCConsole QTabBar::tab:selected {
+    color: @accent; border-bottom-color: @accent;
+}
+QToolBar QToolButton:disabled { color: @muted; }
+QStatusBar::item { border: none; }
+QFrame#networkStatus { border-top: 1px solid @line; }
+#networkStatus QToolButton {
+    border: 0; padding: 5px 2px; color: @muted; font-size: 13px; background: transparent;
+}
+#networkStatus QToolButton#network { color: @accent; }
+#networkStatus QToolButton#synced { color: @success; }
+#networkStatus QToolButton#syncing { color: @attention; }
+#networkStatus QToolButton:hover { background: @tint; }
+QFrame#separator { background: @edge; border: none; }
+QFrame[card=true] { background: @surface; border: 1px solid @line; border-radius: 13px; }
+QScrollArea, QWidget#scrollAreaWidgetContents { background: @surface; border: none; }
+QTableView, QListView, QTextEdit { background: @surface; border: 1px solid @line; gridline-color: @line; }
+QListView#listTransactions { border: 0; }
+QHeaderView::section { background: @subtle; color: @muted; border: 0; border-bottom: 1px solid @line; padding: 6px; }
+QPushButton, QComboBox, QLineEdit, QAbstractSpinBox {
+    background: @surface; color: @ink; border: 1px solid @field; border-radius: 7px;
+    padding: 0 7px; min-height: 34px;
+}
+QAbstractSpinBox QLineEdit, QComboBox QLineEdit { border: none; min-height: 0; padding: 0; }
+QPushButton, QComboBox { border-color: @edge; }
+QComboBox { padding-right: 22px; }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox::down-arrow { image: url(:/icons/down); width: 10px; height: 6px; }
+QScrollBar { background: @subtle; border: 0; }
+QScrollBar::handle { background: @edge; border-radius: 4px; min-height: 20px; min-width: 20px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar:vertical { width: 9px; }
+QScrollBar:horizontal { height: 9px; }
+QCheckBox::indicator:unchecked { border: 1px solid @field; background: @surface; border-radius: 3px; width: 15px; height: 15px; }
+QFrame#networkStatus QLabel:focus { border: 2px solid @focus; }
+RPCConsole QFrame#line { background: @accent; border: 0; max-height: 2px; }
+RPCConsole QFrame#line_2 { background: @success; border: 0; max-height: 2px; }
+QToolButton { background: @surface; border: 0; border-radius: 5px; padding: 3px; }
+QToolButton:hover { background: @tint; }
+QHeaderView, QTableCornerButton::section { background: @subtle; border: none; }
+QWidget#contentWidget { background: @surface; border-radius: 13px; }
+QWidget#bgWidget { background: @veil; }
+OverviewPage QLabel#labelBalance { font-size: 21px; font-weight: 600; }
+QLabel#labelTotal { font-weight: 600; }
+QLabel#labelBalanceText, QLabel#labelPendingText, QLabel#labelTotalText { color: @muted; }
+QFrame#frame QScrollArea { background: @surface; }
+QFrame#frame QScrollArea QWidget { background: @surface; }
+QFrame#frame QScrollArea QFrame[frameShape="4"] { background: @line; }
+QFrame#networkStatus QLabel { color: @accent; font-size: 13px; }
+QFrame#networkStatus QToolButton#encryption { border-left: 1px solid @edge; padding-left: 13px; border-radius: 0; }
+QPushButton:hover, QComboBox:hover { background: @subtle; }
+QPushButton#sendButton:enabled, QPushButton#receiveButton:enabled {
+    background: @primary; color: @onPrimary; border-color: @primary; font-weight: 600;
+}
+QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled, QMenu::item:disabled {
+    color: @muted; background: @subtle;
+}
+QToolBar QToolButton:focus, #networkStatus QToolButton:focus, QPushButton:focus,
+QComboBox:focus, QLineEdit:focus, QAbstractSpinBox:focus { border: 3px solid @focus; }
+QProgressBar { background: @tint; color: @ink; border: 0; border-radius: 5px; text-align: center; }
+QProgressBar::chunk { background: @primary; border-radius: 5px; }
+QLabel#labelAlerts, QLabel#label_alerts, QLabel#fallbackFeeWarningLabel {
+    color: @attention; background: @sand; border-radius: 8px; padding: 6px;
+}

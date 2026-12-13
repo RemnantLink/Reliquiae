@@ -27,6 +27,8 @@
 
 #include <memory>
 
+namespace Reliquiae { class Status; }
+
 class ClientModel;
 class NetworkStyle;
 class Notificator;
@@ -123,6 +125,10 @@ private:
     ClientModel* clientModel = nullptr;
     WalletFrame* walletFrame = nullptr;
 
+    Reliquiae::Status* m_status{nullptr};
+    Reliquiae::Status* m_node_status{nullptr};
+    void createReliquiaeStatus();
+    void updateNavigationIcons();
     UnitDisplayStatusBarControl* unitDisplayControl = nullptr;
     GUIUtil::ThemedLabel* labelWalletEncryptionIcon = nullptr;
     GUIUtil::ThemedLabel* labelWalletHDStatusIcon = nullptr;
@@ -137,6 +143,7 @@ private:
     QToolBar* appToolBar = nullptr;
     QAction* overviewAction = nullptr;
     QAction* historyAction = nullptr;
+    QAction* m_sync_progress{nullptr};
     QAction* quitAction = nullptr;
     QAction* sendCoinsAction = nullptr;
     QAction* usedSendingAddressesAction = nullptr;
@@ -327,6 +334,7 @@ public:
 protected:
     /** So that it responds to left-button clicks */
     void mousePressEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void changeEvent(QEvent* e) override;
 
 private:
