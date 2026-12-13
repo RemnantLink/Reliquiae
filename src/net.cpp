@@ -23,6 +23,7 @@
 #include <netbase.h>
 #include <node/ui_interface.h>
 #include <pq_transport.h>
+#include <pq_auth.h>
 #include <protocol.h>
 #include <random.h>
 #include <scheduler.h>
@@ -551,7 +552,7 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
                              addr_bind,
                              pszDest ? pszDest : "",
                              conn_type,
-                             /*inbound_onion=*/false);
+                             /*inbound_onion=*/false, m_pq_auth);
     pnode->AddRef();
 
     // We're making a new connection, harvest entropy from the time (and our peer count)
@@ -624,6 +625,10 @@ void CNode::CopyStats(CNodeStats& stats)
 {
     stats.nodeid = this->GetId();
     stats.pq = m_pq && TransportReady();
+    if (stats.pq) {
+        stats.pq_identity = m_pq->Peer();
+        stats.pq_verified = m_pq->Verified();
+    }
     stats.transport_protocol_type = !m_pq ? "v1" : (stats.pq ? "xwing-v1" : "detecting");
     X(nServices);
     X(addr);
@@ -1290,7 +1295,7 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
                              addr_bind,
                              /*addrNameIn=*/"",
                              ConnectionType::INBOUND,
-                             inbound_onion);
+                             inbound_onion, m_pq_auth);
     pnode->AddRef();
     pnode->m_permissionFlags = permissionFlags;
     pnode->m_prefer_evict = discouraged;
@@ -3070,7 +3075,7 @@ ServiceFlags CConnman::GetLocalServices() const
 
 unsigned int CConnman::GetReceiveFloodSize() const { return nReceiveFloodSize; }
 
-CNode::CNode(NodeId idIn, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> sock, const CAddress& addrIn, uint64_t nKeyedNetGroupIn, uint64_t nLocalHostNonceIn, const CAddress& addrBindIn, const std::string& addrNameIn, ConnectionType conn_type_in, bool inbound_onion)
+CNode::CNode(NodeId idIn, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> sock, const CAddress& addrIn, uint64_t nKeyedNetGroupIn, uint64_t nLocalHostNonceIn, const CAddress& addrBindIn, const std::string& addrNameIn, ConnectionType conn_type_in, bool inbound_onion, std::shared_ptr<const pq::AuthPolicy> auth)
     : m_sock{sock},
       m_connected{GetTime<std::chrono::seconds>()},
       addr(addrIn),
@@ -3102,7 +3107,7 @@ CNode::CNode(NodeId idIn, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> s
     m_serializer = std::make_unique<V1TransportSerializer>(V1TransportSerializer());
     if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
         pq::Bytes initial;
-        m_pq = std::make_unique<pq::Transport>(Params(), !IsInboundConn(), initial);
+        m_pq = std::make_unique<pq::Transport>(Params(), !IsInboundConn(), initial, std::move(auth));
         if (m_pq->Failed()) fDisconnect = true;
         if (!initial.empty()) {
             nSendSize = initial.size();
@@ -3114,6 +3119,11 @@ CNode::CNode(NodeId idIn, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> s
 }
 
 CNode::~CNode() = default;
+
+std::string CConnman::PQIdentity() const
+{
+    return m_pq_auth ? m_pq_auth->identity : "";
+}
 
 bool CConnman::NodeFullyConnected(const CNode* pnode)
 {

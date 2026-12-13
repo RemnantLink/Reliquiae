@@ -5,6 +5,7 @@
 #include <crypto/chacha_poly_aead.h>
 #include <crypto/xwing.h>
 
+#include <uint256.h>
 #include <chrono>
 #include <memory>
 #include <vector>
@@ -14,7 +15,9 @@ class CChainParams;
 namespace pq {
 using Bytes = std::vector<uint8_t>;
 
+struct AuthPolicy;
 struct Schedule {
+    uint256 transcript;
     Key i_finished, r_finished, i_send, r_send, session;
     Schedule(const Key& shared, Span<const uint8_t> hello, Span<const uint8_t> reply);
 };
@@ -47,7 +50,11 @@ class Transport
     State m_state;
     Bytes m_prefix, m_hello, m_partial;
     std::unique_ptr<XWingKey> m_private;
-    // A responder has no traffic cipher until it verifies the last flight.
+    std::shared_ptr<const AuthPolicy> m_auth;
+    std::string m_peer;
+    bool m_verified{false};
+    bool Prove(const Schedule& keys, bool initiator, Bytes& output);
+    bool Check(const Schedule& keys, bool initiator, Span<const uint8_t> record);
     std::unique_ptr<Schedule> m_pending;
     std::unique_ptr<Direction> m_send, m_recv;
     const std::chrono::steady_clock::time_point m_start{std::chrono::steady_clock::now()};
@@ -57,7 +64,9 @@ class Transport
     bool Process(Bytes& output);
 
 public:
-    explicit Transport(const CChainParams& params, bool initiator, Bytes& initial);
+    explicit Transport(const CChainParams& params, bool initiator, Bytes& initial, std::shared_ptr<const AuthPolicy> auth);
+    const std::string& Peer() const { return m_peer; }
+    bool Verified() const { return m_verified; }
     bool Ready() const { return m_state == State::READY; }
     bool HasPartialRecord() const { return !m_partial.empty(); }
     bool Failed() const { return m_state == State::FAILED; }

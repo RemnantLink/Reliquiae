@@ -1,6 +1,6 @@
 // Test-only binary. Reads 32-byte digests, writes a fixed public key then
 // one deterministic signature per digest. No user keys or wallet access.
-#include "mldsa_sign.h"
+#include "../crypto/mldsa_sign.h"
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32

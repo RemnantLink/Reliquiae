@@ -247,13 +247,15 @@ extern std::map<CNetAddr, LocalServiceInfo> mapLocalHost GUARDED_BY(g_maplocalho
 extern const std::string NET_MESSAGE_COMMAND_OTHER;
 typedef std::map<std::string, uint64_t> mapMsgCmdSize; //command, total bytes
 
-namespace pq { class Transport; }
+namespace pq { class Transport; struct AuthPolicy; }
 
 class CNodeStats
 {
 public:
     NodeId nodeid;
     std::string transport_protocol_type;
+    std::string pq_identity;
+    bool pq_verified{false};
     bool pq{false};
     ServiceFlags nServices;
     bool fRelayTxes;
@@ -618,7 +620,7 @@ public:
      * criterium in CConnman::AttemptToEvictConnection. */
     std::atomic<std::chrono::microseconds> m_min_ping_time{std::chrono::microseconds::max()};
 
-    CNode(NodeId id, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> sock, const CAddress& addrIn, uint64_t nKeyedNetGroupIn, uint64_t nLocalHostNonceIn, const CAddress& addrBindIn, const std::string& addrNameIn, ConnectionType conn_type_in, bool inbound_onion);
+    CNode(NodeId id, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> sock, const CAddress& addrIn, uint64_t nKeyedNetGroupIn, uint64_t nLocalHostNonceIn, const CAddress& addrBindIn, const std::string& addrNameIn, ConnectionType conn_type_in, bool inbound_onion, std::shared_ptr<const pq::AuthPolicy> auth = {});
     ~CNode();
     bool TransportReady() const { return m_transport_ready.load(); }
     CNode(const CNode&) = delete;
@@ -806,6 +808,7 @@ public:
         /// True if the user did not specify -bind= or -whitebind= and thus
         /// we should bind on `0.0.0.0` (IPv4) and `::` (IPv6).
         bool bind_on_any;
+        std::shared_ptr<const pq::AuthPolicy> pq_auth;
         bool m_use_addrman_outgoing = true;
         std::vector<std::string> m_specified_outgoing;
         std::vector<std::string> m_added_nodes;
@@ -817,6 +820,7 @@ public:
         nMaxConnections = connOptions.nMaxConnections;
         m_max_outbound_full_relay = std::min(connOptions.m_max_outbound_full_relay, connOptions.nMaxConnections);
         m_max_outbound_block_relay = connOptions.m_max_outbound_block_relay;
+        m_pq_auth = connOptions.pq_auth;
         m_use_addrman_outgoing = connOptions.m_use_addrman_outgoing;
         nMaxAddnode = connOptions.nMaxAddnode;
         nMaxFeeler = connOptions.nMaxFeeler;
@@ -852,6 +856,7 @@ public:
     };
 
     void Interrupt();
+    std::string PQIdentity() const;
     bool GetNetworkActive() const { return fNetworkActive; };
     bool GetUseAddrmanOutgoing() const { return m_use_addrman_outgoing; };
     void SetNetworkActive(bool active);
@@ -1202,6 +1207,7 @@ private:
     int nMaxAddnode;
     int nMaxFeeler;
     int m_max_outbound;
+    std::shared_ptr<const pq::AuthPolicy> m_pq_auth;
     bool m_use_addrman_outgoing;
     CClientUIInterface* m_client_interface;
     NetEventsInterface* m_msgproc;

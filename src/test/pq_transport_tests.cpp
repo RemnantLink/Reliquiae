@@ -3,6 +3,8 @@
 #include <crypto/mlkem.h>
 #include <crypto/sha256.h>
 #include <pq_transport.h>
+#include <pq_auth.h>
+#include <util/system.h>
 #include <test/data/xwing.json.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
@@ -19,10 +21,18 @@ struct TransportSetup : BasicTestingSetup {
     TransportSetup() : BasicTestingSetup(CBaseChainParams::PQTEST) {}
 };
 
+std::shared_ptr<AuthPolicy> Member(const std::string& slot)
+{
+    ArgsManager args;
+    args.ForceSetArg("-pqmember", slot);
+    return std::make_shared<AuthPolicy>(Params(), args);
+}
+
 struct Pair {
     Bytes hello, reply, finished, empty;
-    Transport i{Params(), true, hello};
-    Transport r{Params(), false, empty};
+    Transport i, r;
+    Pair(std::shared_ptr<AuthPolicy> a = Member("0"), std::shared_ptr<AuthPolicy> b = Member("1"))
+        : i{Params(), true, hello, a}, r{Params(), false, empty, b} {}
 
     static bool Feed(Transport& peer, Span<const uint8_t> data, Bytes& out)
     {
@@ -175,7 +185,7 @@ BOOST_AUTO_TEST_CASE(refuse_downgrade_and_malformed)
     BOOST_REQUIRE(Pair::Feed(p.r, p.hello, p.reply));
     BOOST_CHECK(!p.r.Ready());
     BOOST_CHECK(p.r.Send({}, Bytes{42}).empty());
-    BOOST_CHECK(!Pair::Feed(p.r, Span{p.reply}.last(32), p.empty)); // reflection
+    BOOST_CHECK(!Pair::Feed(p.r, Span{p.reply}.last(5408), p.empty)); // reflection
     Pair fresh;
     BOOST_REQUIRE(Pair::Feed(fresh.r, p.hello, fresh.reply));
     BOOST_CHECK(fresh.reply != p.reply);
@@ -197,8 +207,8 @@ BOOST_AUTO_TEST_CASE(fragmentation_and_records)
     BOOST_REQUIRE(fragments(p.r, p.finished, p.empty));
     BOOST_REQUIRE(p.i.Ready() && p.r.Ready());
     BOOST_CHECK_EQUAL(p.hello.size(), 1275U);
-    BOOST_CHECK_EQUAL(p.reply.size(), 1211U);
-    BOOST_CHECK_EQUAL(p.finished.size(), 32U);
+    BOOST_CHECK_EQUAL(p.reply.size(), 6587U);
+    BOOST_CHECK_EQUAL(p.finished.size(), 5408U);
 
     Bytes header(24, 0x3c), body(140000, 0x21), decoded;
     auto wire = p.i.Send(header, body);
@@ -253,14 +263,52 @@ BOOST_AUTO_TEST_CASE(record_replay_and_length)
     BOOST_CHECK(plain.empty());
 }
 
+BOOST_AUTO_TEST_CASE(identity_proof)
+{
+    auto a = Member("0"), b = Member("1");
+    uint256 transcript{uint256S("a5")};
+    Bytes proof(PROOF_SIZE);
+    BOOST_REQUIRE(a->Prove(transcript, 1, proof));
+    std::string peer;
+    bool verified{false};
+    auto check = [&] { return b->Check(transcript, 1, proof, peer, verified); };
+    BOOST_REQUIRE(check() && verified && peer == a->identity);
+    BOOST_CHECK(!b->Check(transcript, 2, proof, peer, verified));
+    BOOST_CHECK(!b->Check(uint256{}, 1, proof, peer, verified));
+    b->roster.begin()[0] ^= 1;
+    BOOST_CHECK(!check());
+    b->roster.begin()[0] ^= 1;
+    BOOST_CHECK(!a->Check(transcript, 1, proof, peer, verified));
+    for (size_t pos : {size_t{0}, size_t{32}, PUBLIC_SIZE, PUBLIC_SIZE + 64}) {
+        proof[pos] ^= 1;
+        BOOST_CHECK(!check());
+        proof[pos] ^= 1;
+    }
+    b->pins.insert(Member("2")->identity);
+    BOOST_CHECK(!check());
+    b->pins.insert(a->identity);
+    BOOST_CHECK(check());
+    b->members.clear();
+    BOOST_CHECK(!check()); // An explicit pin cannot bypass federation policy.
+    b->member = false;
+    BOOST_CHECK(check() && verified);
+    b->pins.clear();
+    BOOST_CHECK(check() && !verified);
+    b->require = true;
+    BOOST_CHECK(!check());
+    proof.pop_back();
+    BOOST_CHECK(!check());
+}
+
 BOOST_AUTO_TEST_CASE(handshake_timing)
 {
     using Clock = std::chrono::steady_clock;
+    auto a = Member("0"), b = Member("1");
     std::vector<double> samples;
     for (int j = 0; j < 21; ++j) {
         const auto start = Clock::now();
         for (int k = 0; k < 64; ++k) {
-            Pair pair;
+            Pair pair{a, b};
             if (!pair.Connect()) BOOST_FAIL("handshake failed");
         }
         samples.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count() / 64);

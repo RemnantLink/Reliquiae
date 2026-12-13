@@ -1,5 +1,6 @@
 // Distributed under the MIT software license, see the accompanying file COPYING.
 #include <pq_transport.h>
+#include <pq_auth.h>
 
 #include <chainparams.h>
 #include <crypto/hkdf_sha256_32.h>
@@ -12,6 +13,7 @@
 
 namespace pq {
 namespace {
+constexpr size_t CONFIRM{32 + PROOF_SIZE + CHACHA20_POLY1305_AEAD_AAD_LEN + POLY1305_TAGLEN};
 constexpr size_t NONCE{16};
 constexpr size_t LENGTH{CHACHA20_POLY1305_AEAD_AAD_LEN};
 constexpr size_t OVERHEAD{LENGTH + POLY1305_TAGLEN};
@@ -36,10 +38,9 @@ bool Fill(Bytes& partial, Span<const uint8_t>& input, size_t target)
 Schedule::Schedule(const Key& shared, Span<const uint8_t> hello, Span<const uint8_t> reply)
 {
     static constexpr uint8_t CONTEXT[] = "Reliquiae/PQTest/Transport/v1";
-    uint8_t transcript[32];
     CSHA256().Write(CONTEXT, sizeof(CONTEXT)).Write(hello.data(), hello.size())
-        .Write(reply.data(), reply.size()).Finalize(transcript);
-    CHKDF_HMAC_SHA256_L32 hkdf{shared.data(), shared.size(), std::string(transcript, transcript + 32)};
+        .Write(reply.data(), reply.size()).Finalize(transcript.begin());
+    CHKDF_HMAC_SHA256_L32 hkdf{shared.data(), shared.size(), std::string(transcript.begin(), transcript.end())};
     Expand(hkdf, "initiator/finished", i_finished);
     Expand(hkdf, "responder/finished", r_finished);
     Expand(hkdf, "initiator/traffic", i_send);
@@ -123,9 +124,13 @@ Bytes Transport::Prefix(uint8_t role) const
     return result;
 }
 
-Transport::Transport(const CChainParams& params, bool initiator, Bytes& initial)
-    : m_state{initiator ? State::REPLY : State::HELLO}, m_prefix{'R','P','Q','T', 1, 1}
+Transport::Transport(const CChainParams& params, bool initiator, Bytes& initial, std::shared_ptr<const AuthPolicy> auth)
+    : m_state{initiator ? State::REPLY : State::HELLO}, m_prefix{'R','P','Q','T', 1, 1}, m_auth{std::move(auth)}
 {
+    if (!m_auth) {
+        m_state = State::FAILED;
+        return;
+    }
     const auto& magic = params.MessageStart();
     const auto& genesis = params.HashGenesisBlock();
     m_prefix.insert(m_prefix.end(), std::begin(magic), std::end(magic));
@@ -153,12 +158,34 @@ void Transport::Install(const Schedule& keys, bool initiator)
     m_recv = std::make_unique<Direction>(initiator ? keys.r_send : keys.i_send, keys.session);
 }
 
+// Record zero carries both Finished and the static proof. Do not publish
+// either traffic direction to application code until policy has passed.
+bool Transport::Prove(const Schedule& keys, bool initiator, Bytes& output)
+{
+    const auto& finished = initiator ? keys.i_finished : keys.r_finished;
+    Bytes plain(finished.begin(), finished.end());
+    plain.resize(32 + PROOF_SIZE);
+    if (!m_auth->Prove(keys.transcript, initiator ? INITIATOR : RESPONDER, Span{plain}.subspan(32))) return false;
+    const auto wire = m_send->Seal({}, plain);
+    if (wire.size() != CONFIRM) return false;
+    output.insert(output.end(), wire.begin(), wire.end());
+    return true;
+}
+
+bool Transport::Check(const Schedule& keys, bool initiator, Span<const uint8_t> record)
+{
+    const auto& finished = initiator ? keys.i_finished : keys.r_finished;
+    Bytes partial, plain;
+    return m_recv->Open(record, partial, plain) && record.empty() && plain.size() == 32 + PROOF_SIZE &&
+           crypto_verify32(finished.data(), plain.data()) == 0 &&
+           m_auth->Check(keys.transcript, initiator ? INITIATOR : RESPONDER, Span{plain}.subspan(32), m_peer, m_verified);
+}
+
 bool Transport::Process(Bytes& output)
 {
     if (m_state == State::FINISHED) {
         auto keys = std::move(m_pending);
-        if (crypto_verify32(keys->i_finished.data(), m_partial.data()) != 0) return false;
-        Install(*keys, false);
+        if (!Check(*keys, true, m_partial)) return false;
         m_state = State::READY;
         return true;
     }
@@ -178,7 +205,8 @@ bool Transport::Process(Bytes& output)
         GetStrongRandBytes(output.data() + output.size() - NONCE, NONCE);
         output.insert(output.end(), ct.begin(), ct.end());
         m_pending = std::make_unique<Schedule>(shared, m_partial, output);
-        output.insert(output.end(), m_pending->r_finished.begin(), m_pending->r_finished.end());
+        Install(*m_pending, false);
+        if (!Prove(*m_pending, false, output)) return false;
         m_state = State::FINISHED;
         return true;
     }
@@ -188,10 +216,9 @@ bool Transport::Process(Bytes& output)
     const bool ok = m_private->Decapsulate(ct, shared);
     m_private.reset();
     if (!ok) return false;
-    Schedule keys{shared, m_hello, Span{m_partial}.first(m_partial.size() - 32)};
-    if (crypto_verify32(keys.r_finished.data(), m_partial.data() + m_partial.size() - 32) != 0) return false;
+    Schedule keys{shared, m_hello, Span{m_partial}.first(m_partial.size() - CONFIRM)};
     Install(keys, true);
-    output.assign(keys.i_finished.begin(), keys.i_finished.end());
+    if (!Check(keys, false, Span{m_partial}.last(CONFIRM)) || !Prove(keys, true, output)) return false;
     m_hello.clear();
     m_state = State::READY;
     return true;
@@ -201,11 +228,11 @@ bool Transport::Handshake(Span<const uint8_t>& input, Bytes& output)
 {
     output.clear();
     if (Failed() || Ready()) return false;
-    size_t target = 32;
+    size_t target = CONFIRM;
     if (m_state != State::FINISHED) {
         const bool hello = m_state == State::HELLO;
         const auto prefix = Prefix(hello ? INITIATOR : RESPONDER);
-        target = prefix.size() + NONCE + (hello ? PublicKey{}.size() : Ciphertext{}.size() + 32);
+        target = prefix.size() + NONCE + (hello ? PublicKey{}.size() : Ciphertext{}.size() + CONFIRM);
         if (m_partial.size() < prefix.size()) {
             Fill(m_partial, input, prefix.size());
             if (!std::equal(m_partial.begin(), m_partial.end(), prefix.begin())) {
@@ -222,7 +249,7 @@ bool Transport::Handshake(Span<const uint8_t>& input, Bytes& output)
 
 Bytes Transport::Send(Span<const uint8_t> header, Span<const uint8_t> body)
 {
-    return m_send ? m_send->Seal(header, body) : Bytes{};
+    return !m_peer.empty() ? m_send->Seal(header, body) : Bytes{};
 }
 
 bool Transport::Receive(Span<const uint8_t>& input, Bytes& plaintext)

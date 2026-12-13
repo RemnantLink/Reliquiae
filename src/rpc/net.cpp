@@ -159,6 +159,8 @@ static RPCHelpMan getpeerinfo()
                                                       "of unknown message types are listed under '"+NET_MESSAGE_COMMAND_OTHER+"'."}
                     }},
                     {RPCResult::Type::STR, "transport_protocol_type", "Transport in use (v1, detecting, or xwing-v1 for X25519 + ML-KEM-768)"},
+                    {RPCResult::Type::STR, "pq_auth", "Peer identity trust (none or verified)"},
+                    {RPCResult::Type::STR, "pq_identity", "Peer hybrid commitment, empty until proven"},
                     {RPCResult::Type::BOOL, "pq", "Whether the hybrid transport has completed key confirmation"},
                     {RPCResult::Type::STR, "connection_type", "Type of connection: \n" + Join(CONNECTION_TYPE_DOC, ",\n") + ".\n"
                                                               "Please note this output is unlikely to be stable in upcoming releases as we iterate to\n"
@@ -258,6 +260,8 @@ static RPCHelpMan getpeerinfo()
                 recvPerMsgCmd.pushKV(i.first, i.second);
         }
         obj.pushKV("bytesrecv_per_msg", recvPerMsgCmd);
+        obj.pushKV("pq_auth", stats.pq_verified ? "verified" : "none");
+        obj.pushKV("pq_identity", stats.pq_identity);
         obj.pushKV("transport_protocol_type", stats.transport_protocol_type);
         obj.pushKV("pq", stats.pq);
         obj.pushKV("connection_type", ConnectionTypeAsString(stats.m_conn_type));
@@ -594,6 +598,7 @@ static RPCHelpMan getnetworkinfo()
                         {RPCResult::Type::NUM, "connections", "the total number of connections"},
                         {RPCResult::Type::NUM, "connections_in", "the number of inbound connections"},
                         {RPCResult::Type::NUM, "connections_out", "the number of outbound connections"},
+                        {RPCResult::Type::STR, "pq_identity", /*optional=*/true, "Local pqtest identity commitment"},
                         {RPCResult::Type::BOOL, "networkactive", "whether p2p networking is enabled"},
                         {RPCResult::Type::ARR, "networks", "information per network",
                         {
@@ -642,6 +647,8 @@ static RPCHelpMan getnetworkinfo()
     }
     obj.pushKV("timeoffset",    GetTimeOffset());
     if (node.connman) {
+        const auto identity = node.connman->PQIdentity();
+        if (!identity.empty()) obj.pushKV("pq_identity", identity);
         obj.pushKV("networkactive", node.connman->GetNetworkActive());
         obj.pushKV("connections", (int)node.connman->GetNodeCount(ConnectionDirection::Both));
         obj.pushKV("connections_in", (int)node.connman->GetNodeCount(ConnectionDirection::In));

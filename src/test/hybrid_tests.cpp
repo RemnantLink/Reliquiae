@@ -7,7 +7,7 @@
 #include <script/interpreter.h>
 #include <script/standard.h>
 #include <test/data/mldsa65.json.h>
-#include <test/mldsa_sign.h>
+#include <crypto/mldsa_sign.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 #include <validation.h>

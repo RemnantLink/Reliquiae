@@ -9,7 +9,7 @@
 #include <script/hybrid.h>
 #include <script/standard.h>
 #include <streams.h>
-#include <test/mldsa_sign.h>
+#include <crypto/mldsa_sign.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
 

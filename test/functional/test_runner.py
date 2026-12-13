@@ -96,6 +96,7 @@ BASE_SCRIPTS = [
     'feature_dynafed.py --legacy-wallet',
     'feature_sighash_rangeproof.py --legacy-wallet',
     'feature_block_subsidy.py',
+    'feature_pq_auth.py',
     'feature_pq_blocksign.py',
     'feature_pq_spend.py',
     'feature_pq_transport.py',
