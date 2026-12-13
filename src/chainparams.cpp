@@ -1011,8 +1011,28 @@ public:
 
         create_discount_ct = false;
         accept_discount_ct = false;
+        if (chain == CBaseChainParams::PQTEST) {
+            consensus.hybrid_spends = true;
+            consensus.has_parent_chain = false;
+            parentGenesisBlockHash.SetNull();
+            default_magic_str = "d3c165a9";
+            nDefaultPort = 19432;
+            bech32_hrp = "rpq";
+            blech32_hrp = "rlpq";
+            use_invalid_seeds = false;
+        }
         UpdateFromArgs(args);
-        SetGenesisBlock();
+        if (consensus.hybrid_spends) {
+            consensus.genesis_subsidy = 50 * COIN;
+            // Bind v3 and suite 1 even against older Elements builds that
+            // interpret the same chain name as a generic custom chain.
+            const auto commit = CommitToArguments(consensus, strNetworkID);
+            genesis = CreateGenesisBlock(consensus, CScript() << commit << OP_3 << OP_1,
+                                         CScript(OP_RETURN), 1296688602, 2, 0x207fffff, 1, 0);
+            assert(genesis.GetHash() == uint256S("cb8b98cdbe40a5d465de3317a646e40706767f47ce3593f71f5e182d1c74f53e"));
+        } else {
+            SetGenesisBlock();
+        }
         consensus.hashGenesisBlock = genesis.GetHash();
     }
 };
@@ -1635,6 +1655,11 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
         return std::unique_ptr<CChainParams>(new CLiquidTestNetParams(chain, args));
     }
 
+    if (chain == CBaseChainParams::PQTEST) {
+        // Fixed network. Do not inherit custom-chain overrides (including
+        // witness activation heights, parent genesis or serialization mode).
+        return std::make_unique<CCustomParams>(chain, ArgsManager{});
+    }
     return std::unique_ptr<CChainParams>(new CCustomParams(chain, args));
 }
 

@@ -83,6 +83,7 @@ struct BIP9Deployment {
  */
 struct Params {
     uint256 hashGenesisBlock;
+    bool hybrid_spends{false}; // Native v3 from genesis on reliquiae-pqtest only.
     int nSubsidyHalvingInterval;
     /* Block hash that is excepted from BIP16 enforcement */
     uint256 BIP16Exception;
