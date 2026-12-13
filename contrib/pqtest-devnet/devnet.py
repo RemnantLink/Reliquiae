@@ -3,10 +3,13 @@
 """Loopback reliquiae-pqtest devnet: four federation members and one wallet relay.
 
 Python 3 standard library only. Block certificates come from the member nodes'
-signpqshare RPC (public C2a fixtures). The wallet node cannot open a P2P
-session to a -pqmember node: C2c rejects every non-roster identity, and an
-explicit pin cannot bypass that. The producer submits each block to the wallet
-over localhost RPC and copies its mempool onto member0 before mining.
+signpqshare RPC (public C2a fixtures). `up` starts the wallet first, reads its
+pq_identity, and pins that commitment on every member with -pqpeer. Members
+keep -pqrequireauth=1 and still accept the roster. The wallet addnodes at
+least two members. Blocks and transactions move between the wallet and the
+federation only over P2P. The producer submits each block to member0 and
+times out with an error if the wallet does not receive it, or if a wallet
+transaction never arrives on member0.
 """
 import argparse
 import base64
@@ -33,6 +36,10 @@ SCHEMA = 'reliquiae-pqtest-devnet/v1'
 # Consensus coinbase maturity. One paying block plus this many successors.
 COINBASE_MATURITY = 100
 MEMBERS = 4
+# member0 builds the templates, so the wallet always dials it plus the next slot.
+WALLET_PEERS = 2
+# Localhost inventory trickle is a couple of seconds. Fail visibly past this.
+RELAY_TIMEOUT = 30
 
 
 class DevnetError(RuntimeError):
@@ -271,6 +278,13 @@ def stop_recorded(root):
             pass
 
 
+def block_txids(block):
+    found = []
+    for item in block.get('tx') or []:
+        found.append(item.get('txid', '') if isinstance(item, dict) else item)
+    return found
+
+
 def certificate(block):
     witness = block.get('signblock_witness_hex')
     if not isinstance(witness, list) or not witness:
@@ -386,39 +400,54 @@ def cmd_up(root, bindir, interval):
             'mock_time': int(time.time()),
         }
         save_state(root, state)
-        for slot in range(MEMBERS):
-            node = start_node(elementsd, root, 'member' + str(slot), [
-                '-pqmember=' + str(slot), '-pqrequireauth=1', '-disablewallet=1'])
-            state['nodes'].append(node)
-            state['pids'].append(node['pid'])
-            save_state(root, state)
+        # The wallet has to be up first: its pq_identity is a -pqpeer pin on every member.
         wallet = start_node(elementsd, root, 'wallet', [
             '-anyonecanspendaremine=0', '-unsafesqlitesync=1', '-walletrbf=0'])
         state['nodes'].append(wallet)
         state['pids'].append(wallet['pid'])
         save_state(root, state)
-        for node in state['nodes']:
+        wallet_rpc = rpc_for(wallet)
+        wait_until(lambda: wallet_rpc.call('getblockchaininfo')['chain'] == CHAIN, 'wallet RPC', 90)
+        identity = (wallet_rpc.call('getnetworkinfo').get('pq_identity') or '').lower()
+        if len(identity) != 64 or any(ch not in '0123456789abcdef' for ch in identity):
+            raise DevnetError('wallet pq_identity is not a 64-hex commitment')
+        members = []
+        for slot in range(MEMBERS):
+            node = start_node(elementsd, root, 'member' + str(slot), [
+                '-pqmember=' + str(slot), '-pqrequireauth=1', '-pqpeer=' + identity,
+                '-disablewallet=1'])
+            members.append(node)
+            state['pids'].append(node['pid'])
+            # member0 stays nodes[0]. status reads the template chain from there.
+            state['nodes'] = members + [wallet]
+            save_state(root, state)
+        for node in members:
             rpc = rpc_for(node)
             wait_until(lambda rpc=rpc: rpc.call('getblockchaininfo')['chain'] == CHAIN,
                        node['name'] + ' RPC', 90)
-        members = state['nodes'][:MEMBERS]
         for index, node in enumerate(members):
             rpc = rpc_for(node)
             for other in members[index + 1:]:
                 rpc.call('addnode', '127.0.0.1:' + str(other['p2p']), 'add')
+        for other in members[:WALLET_PEERS]:
+            wallet_rpc.call('addnode', '127.0.0.1:' + str(other['p2p']), 'add')
+
+        def authenticated(peers):
+            return [peer for peer in peers
+                    if peer.get('transport_protocol_type') == 'xwing-v1' and
+                    peer.get('pq_auth') == 'verified' and peer.get('pq') and peer.get('version', 0)]
 
         def meshed():
             for node in members:
-                peers = rpc_for(node).call('getpeerinfo')
-                if len(peers) < MEMBERS - 1:
-                    return False
-                if not all(peer.get('transport_protocol_type') == 'xwing-v1' and
-                           peer.get('pq_auth') == 'verified' and peer.get('version', 0)
-                           for peer in peers):
+                if len(authenticated(rpc_for(node).call('getpeerinfo'))) < MEMBERS - 1:
                     return False
             return True
 
+        def wallet_linked():
+            return len(authenticated(wallet_rpc.call('getpeerinfo'))) >= WALLET_PEERS
+
         wait_until(meshed, 'federation handshake', 60)
+        wait_until(wallet_linked, 'wallet verified pq peers', 60)
         # Do not inherit up's stdout pipe. A captured `up` would otherwise wait forever.
         producer_log = open(root / 'producer-stderr.log', 'ab')
         producer = subprocess.Popen(
@@ -442,7 +471,7 @@ def cmd_up(root, bindir, interval):
         stop_recorded(root)
         raise
     print('devnet up: ' + str(root))
-    print('members 0..3 on 127.0.0.1, wallet relay fed by RPC, block interval ' + str(interval) + 's')
+    print('members 0..3 on 127.0.0.1, wallet linked over P2P, block interval ' + str(interval) + 's')
 
 
 def cmd_down(root):
@@ -492,7 +521,7 @@ def cmd_demo(root):
         raise DevnetError('address info did not return a script')
     reply = control_call(control['host'], control['port'], {
         'token': state['token'], 'cmd': 'mine',
-        'count': COINBASE_MATURITY + 1, 'script': script})
+        'count': COINBASE_MATURITY + 1, 'script': script}, timeout=540)
     if not reply.get('ok'):
         raise DevnetError('funding blocks failed: ' + str(reply.get('error')))
 
@@ -527,6 +556,7 @@ def cmd_demo(root):
         if lengths != [32, 1952, 64, 3309]:
             raise DevnetError('payment is not a dual-signed pqh spend: ' + str(lengths))
     print('txid: ' + txid)
+    print('confirmations: ' + str(recorded.get('confirmations')))
     print('size: ' + str(decoded.get('size')))
     print('vsize: ' + str(decoded.get('vsize')))
     print('weight: ' + str(decoded.get('weight')))
@@ -565,23 +595,65 @@ class Producer:
         self.member[0].call('setmocktime', chosen['time'])
         return chosen['time']
 
-    def relay(self):
+    def wait_for_wallet_transactions(self):
+        """Let P2P deliver wallet mempool transactions to member0. Never submit them."""
         try:
-            txids = self.wallet.call('getrawmempool')
+            txids = list(self.wallet.call('getrawmempool'))
         except DevnetError as exc:
-            self.log('wallet mempool: ' + str(exc))
+            raise DevnetError('wallet mempool read failed: ' + str(exc))
+        if not txids:
             return
-        for txid in txids:
-            raw = self.wallet.call('getrawtransaction', txid)
+        deadline = time.monotonic() + RELAY_TIMEOUT
+        missing = txids
+        while time.monotonic() < deadline:
+            if self.stop.is_set():
+                raise DevnetError('stopped during P2P relay')
             try:
-                self.member[0].call('sendrawtransaction', raw)
+                have = set(self.member[0].call('getrawmempool'))
             except DevnetError as exc:
-                text = str(exc).lower()
-                if 'already' not in text and 'txn-already-known' not in text:
-                    self.log('relay ' + txid + ': ' + str(exc))
+                self.log('member0 mempool: ' + str(exc))
+                time.sleep(0.2)
+                continue
+            missing = [txid for txid in txids if txid not in have]
+            if not missing:
+                for txid in txids:
+                    self.log('P2P member0 has wallet tx ' + txid)
+                return
+            time.sleep(0.2)
+        still = self._unconfirmed(missing)
+        if not still:
+            for txid in missing:
+                self.log('P2P member0 already certified wallet tx ' + txid)
+            return
+        raise DevnetError('P2P relay failed: member0 did not receive wallet transaction(s) ' + ', '.join(still))
+
+    def _unconfirmed(self, txids):
+        rpc = self.member[0]
+        found = set()
+        height = rpc.call('getblockcount')
+        for delta in range(min(8, height + 1)):
+            block = rpc.call('getblock', rpc.call('getblockhash', height - delta), 1)
+            found.update(block_txids(block))
+        return [txid for txid in txids if txid not in found]
+
+    def wait_for_wallet_block(self, blockhash):
+        deadline = time.monotonic() + RELAY_TIMEOUT
+        last = None
+        while time.monotonic() < deadline:
+            if self.stop.is_set():
+                raise DevnetError('stopped during P2P relay')
+            try:
+                if self.wallet.call('getbestblockhash') == blockhash:
+                    self.log('P2P wallet has block ' + blockhash)
+                    return
+            except DevnetError as exc:
+                last = str(exc)
+            time.sleep(0.2)
+        detail = '' if last is None else ': ' + last
+        raise DevnetError('P2P relay failed: wallet did not receive block ' + blockhash + detail)
 
     def produce(self, script):
-        self.relay()
+        self.wait_for_wallet_transactions()
         self.next_time()
         named = {'coinbase_script': script} if script else None
         block = self.member[0].call('getnewblockhex', named=named)
@@ -593,11 +665,13 @@ class Producer:
                 continue
             shares.append(self.member[slot].call('signpqshare', block))
         signed = self.member[0].call('combinepqblock', block, shares)
-        for rpc, name in ((self.member[0], 'member0'), (self.wallet, 'wallet')):
-            result = rpc.call('submitblock', signed)
-            if result not in (None, 'duplicate'):
-                raise DevnetError('submitblock ' + name + ': ' + str(result))
+        result = self.member[0].call('submitblock', signed)
+        if result not in (None, 'duplicate'):
+            raise DevnetError('submitblock member0: ' + str(result))
         best = self.member[0].call('getbestblockhash')
+        for txid in block_txids(self.member[0].call('getblock', best, 1))[1:]:
+            self.log('P2P block ' + best + ' includes ' + txid)
+        self.wait_for_wallet_block(best)
         self.log('height ' + str(height) + ' hash ' + best + ' signers ' +
                  ','.join(str(share['slot']) for share in shares))
         return best
@@ -634,7 +708,7 @@ class Producer:
             except socket.timeout:
                 continue
             with conn:
-                conn.settimeout(300)
+                conn.settimeout(600)
                 data = b''
                 try:
                     while b'\n' not in data and len(data) < 200000:

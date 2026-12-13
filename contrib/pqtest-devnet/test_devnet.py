@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # Distributed under the MIT software license, see the accompanying file COPYING.
-"""Bring the devnet up, wait for five blocks, pay, and confirm it stops."""
+"""Bring the devnet up over P2P, wait for five blocks, pay, and confirm it stops.
+
+The wallet must see member0's height through relay, and the demo payment must
+be certified in a block without an RPC copy onto member0 or the wallet.
+"""
 import json
 import os
 from pathlib import Path
@@ -57,7 +61,23 @@ def wait_for(datadir, predicate, description, timeout=180):
     raise SystemExit(description + ': ' + json.dumps(last, default=str))
 
 
-def main():
+def parse_bin(argv):
+    if not argv:
+        return BIN
+    if len(argv) == 2 and argv[0] == '--bin-dir':
+        path = Path(argv[1])
+        return path if path.is_absolute() else (Path.cwd() / path).resolve()
+    raise SystemExit('usage: test_devnet.py [--bin-dir DIR]')
+
+
+def verified_peers(node):
+    return [peer for peer in node['peers']
+            if peer['transport'] == 'xwing-v1' and peer['pq_auth'] == 'verified' and peer['pq']]
+
+
+def main(argv=None):
+    global BIN
+    BIN = parse_bin(sys.argv[1:] if argv is None else argv)
     if not (BIN / 'elementsd').is_file():
         raise SystemExit('build elementsd at ' + str(BIN / 'elementsd'))
     datadir = Path(tempfile.mkdtemp(prefix='reliquiae-pqtest-devnet-', dir='/tmp'))
@@ -78,21 +98,37 @@ def main():
         before = wait_for(datadir, lambda document: document['min_height'] >= 5, 'height did not reach 5')
         if len(before['nodes']) != 5:
             raise SystemExit('expected 5 nodes')
+        nodes = {node['name']: node for node in before['nodes']}
+        wallet = nodes.get('wallet')
+        member0 = nodes.get('member0')
+        if wallet is None or member0 is None:
+            raise SystemExit('expected wallet and member0')
+        if wallet['height'] != member0['height'] or wallet['height'] < 5:
+            raise SystemExit('wallet height does not match member0 after 5 blocks')
+        if len(verified_peers(wallet)) < 2:
+            raise SystemExit('wallet does not have 2 verified pq peers: ' + json.dumps(wallet['peers']))
         for node in before['nodes']:
-            if node['role'] == 'federation':
-                if len(node['peers']) != 3:
-                    raise SystemExit(node['name'] + ' does not see the other members')
-                for peer in node['peers']:
-                    if peer['transport'] != 'xwing-v1' or peer['pq_auth'] != 'verified' or not peer['pq']:
-                        raise SystemExit('federation peer is not an authenticated xwing session: ' + json.dumps(peer))
-            else:
-                if node['peers']:
-                    raise SystemExit('wallet relay unexpectedly has P2P peers')
+            if node['role'] != 'federation':
+                continue
+            if len(node['peers']) < 3:
+                raise SystemExit(node['name'] + ' does not see the other members')
+            for peer in node['peers']:
+                if peer['transport'] != 'xwing-v1' or peer['pq_auth'] != 'verified' or not peer['pq']:
+                    raise SystemExit('federation peer is not an authenticated xwing session: ' + json.dumps(peer))
         if not before['last_certificate'] or len(before['last_certificate']['signers']) != 3:
             raise SystemExit('missing 3-of-4 certificate')
         demo = run(datadir, 'demo', timeout=600)
-        if 'txid: ' not in demo.stdout:
+        txid = None
+        confirmations = None
+        for line in demo.stdout.splitlines():
+            if line.startswith('txid: '):
+                txid = line.split(' ', 1)[1].strip()
+            elif line.startswith('confirmations: '):
+                confirmations = int(line.split(' ', 1)[1])
+        if not txid:
             raise SystemExit('demo did not print a txid')
+        if confirmations is None or confirmations < 1:
+            raise SystemExit('demo payment was not certified in a block')
         after = wait_for(
             datadir,
             lambda document: document['height'] > before['height'],
@@ -104,6 +140,12 @@ def main():
             raise SystemExit('unexpected wallet balance ' + json.dumps(after['wallet_balance']))
         if after['last_certificate']['signers'] and len(after['last_certificate']['signers']) != 3:
             raise SystemExit('certificate signers changed shape')
+        log_text = (datadir / 'producer.log').read_text()
+        if 'sendrawtransaction' in log_text or 'submitblock wallet' in log_text:
+            raise SystemExit('producer copied state over RPC')
+        relayed = [line for line in log_text.splitlines() if txid in line and 'P2P' in line]
+        if not relayed:
+            raise SystemExit('demo payment was not certified through P2P relay')
         print('STATUS')
         print(json.dumps(after, indent=2))
     finally:
