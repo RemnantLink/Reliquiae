@@ -40,12 +40,20 @@
 #include <warnings.h>
 
 #include <block_proof.h> // CheckProof
+#include <consensus/hybrid_block.h>
+#include <crypto/mldsa_sign.h>
+#include <key.h>
+#include <script/hybrid.h>
 #include <script/signingprovider.h> // combineblocksigs
 #include <script/generic.hpp> // combineblocksigs
 #include <blockencodings.h> // getcompactsketch
 #include <policy/settings.h> // IsStandardTx
+#include <streams.h>
+#include <support/cleanse.h>
 
+#include <algorithm>
 #include <memory>
+#include <set>
 #include <stdint.h>
 
 using node::BlockAssembler;
@@ -1289,6 +1297,179 @@ static RPCHelpMan estimaterawfee()
 //
 // ELEMENTS:
 
+// ML-DSA-65 secret key size used by the test-only signer. Matches pq_sign.
+static constexpr size_t PQ_MLDSA_SECRET_BYTES = 4032;
+
+static void RequirePQTest()
+{
+    if (!Params().GetConsensus().block_federation) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Hybrid block shares exist only on reliquiae-pqtest");
+    }
+}
+
+static int PQMemberSlot()
+{
+    RequirePQTest();
+    if (!gArgs.IsArgSet("-pqmember")) {
+        throw JSONRPCError(RPC_MISC_ERROR, "signpqshare requires -pqmember on this node");
+    }
+    const std::string slot = gArgs.GetArg("-pqmember", "");
+    if (slot.size() != 1 || slot[0] < '0' || slot[0] > '3') {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid -pqmember slot");
+    }
+    return slot[0] - '0';
+}
+
+// Public C2a fixture. Slot i uses Schnorr scalar 20+i and ML-DSA seed byte 100+i.
+static void SignFixtureShare(int slot, const uint256& digest, std::vector<unsigned char>& schnorr, std::vector<unsigned char>& ml)
+{
+    std::vector<unsigned char> secret(32, 0);
+    secret.back() = static_cast<unsigned char>(20 + slot);
+    CKey key;
+    key.Set(secret.begin(), secret.end(), true);
+    schnorr.assign(64, 0);
+    const uint256 aux;
+    const bool signed_ok = key.IsValid() && key.SignSchnorr(digest, schnorr, nullptr, aux);
+    memory_cleanse(secret.data(), secret.size());
+    if (!signed_ok) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "Schnorr signing failed");
+    }
+
+    uint8_t seed[32] = {0};
+    seed[0] = static_cast<uint8_t>(100 + slot);
+    const uint8_t rnd[32] = {0};
+    std::vector<uint8_t> pk(hybrid::ML_PUBLIC_BYTES);
+    std::vector<uint8_t> sk(PQ_MLDSA_SECRET_BYTES);
+    ml.assign(hybrid::ML_SIGNATURE_BYTES, 0);
+    const char ctx[] = "Reliquiae/PQTest/Block/v1";
+    const bool ml_ok = test_ml_keypair(pk.data(), sk.data(), seed) == 0 &&
+                       test_ml_sign(ml.data(), digest.begin(), digest.size(),
+                                    reinterpret_cast<const uint8_t*>(ctx), sizeof(ctx) - 1,
+                                    rnd, sk.data()) == 0;
+    memory_cleanse(sk.data(), sk.size());
+    memory_cleanse(seed, sizeof(seed));
+    if (!ml_ok) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "ML-DSA signing failed");
+    }
+}
+
+static RPCHelpMan signpqshare()
+{
+    return RPCHelpMan{"signpqshare",
+                "\nSigns an unsigned pqtest block header with this node's public federation fixture.\n"
+                "Requires -pqmember. The keys are the published C2a test fixtures, not the transport identity.\n",
+                {
+                    {"blockhex", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Hex block from getnewblockhex"},
+                },
+                RPCResult{
+                    RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::NUM, "slot", "Roster slot that signed"},
+                        {RPCResult::Type::STR_HEX, "schnorr", "64-byte BIP340 signature of the block digest"},
+                        {RPCResult::Type::STR_HEX, "mldsa", "3309-byte ML-DSA-65 signature of the block digest"},
+                    }
+                },
+                RPCExamples{
+                    HelpExampleCli("signpqshare", "\"<blockhex>\"")
+                },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const int slot = PQMemberSlot();
+    CBlock block;
+    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
+    const auto& consensus = Params().GetConsensus();
+    const uint256 digest = hybrid_block::SignatureHash(block, consensus.hashGenesisBlock, consensus.block_federation->chain_id);
+    std::vector<unsigned char> schnorr, ml;
+    SignFixtureShare(slot, digest, schnorr, ml);
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("slot", slot);
+    result.pushKV("schnorr", HexStr(schnorr));
+    result.pushKV("mldsa", HexStr(ml));
+    return result;
+},
+    };
+}
+
+static RPCHelpMan combinepqblock()
+{
+    return RPCHelpMan{"combinepqblock",
+                "\nAttaches exactly three distinct pqtest block shares and returns the signed block hex.\n",
+                {
+                    {"blockhex", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Hex block from getnewblockhex"},
+                    {"shares", RPCArg::Type::ARR, RPCArg::Optional::NO, "Three share objects from signpqshare",
+                        {
+                            {"", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED, "",
+                                {
+                                    {"slot", RPCArg::Type::NUM, RPCArg::Optional::NO, "Roster slot 0..3"},
+                                    {"schnorr", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "64-byte BIP340 signature"},
+                                    {"mldsa", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "3309-byte ML-DSA-65 signature"},
+                                },
+                            },
+                        },
+                    },
+                },
+                RPCResult{
+                    RPCResult::Type::STR_HEX, "blockhex", "Block hex including the certificate",
+                },
+                RPCExamples{
+                    HelpExampleCli("combinepqblock", "\"<blockhex>\" '[{\"slot\":0,\"schnorr\":\"<hex>\",\"mldsa\":\"<hex>\"}]'")
+                },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    RequirePQTest();
+    CBlock block;
+    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
+    const UniValue& shares = request.params[1].get_array();
+    if (shares.size() != 3) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "expected three shares");
+    }
+    std::vector<std::pair<int, std::pair<std::vector<unsigned char>, std::vector<unsigned char>>>> ordered;
+    std::set<int> seen;
+    for (size_t i = 0; i < shares.size(); ++i) {
+        const UniValue& share = shares[i];
+        const int slot = share["slot"].get_int();
+        if (slot < 0 || slot > 3 || !seen.insert(slot).second) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "shares must be three distinct slots in 0..3");
+        }
+        const std::string schnorr_hex = share["schnorr"].get_str();
+        const std::string ml_hex = share["mldsa"].get_str();
+        if (!IsHex(schnorr_hex) || !IsHex(ml_hex)) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "signatures must be hex");
+        }
+        std::vector<unsigned char> schnorr = ParseHex(schnorr_hex);
+        std::vector<unsigned char> ml = ParseHex(ml_hex);
+        if (schnorr.size() != 64 || ml.size() != hybrid::ML_SIGNATURE_BYTES) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid signature length");
+        }
+        ordered.emplace_back(slot, std::make_pair(std::move(schnorr), std::move(ml)));
+    }
+    std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    unsigned bitmap = 0;
+    block.m_signblock_witness.stack.clear();
+    std::vector<unsigned char> bitmap_item(1);
+    for (const auto& share : ordered) {
+        bitmap |= 1u << share.first;
+    }
+    bitmap_item[0] = static_cast<unsigned char>(bitmap);
+    block.m_signblock_witness.stack.push_back(std::move(bitmap_item));
+    for (auto& share : ordered) {
+        block.m_signblock_witness.stack.push_back(std::move(share.second.first));
+        block.m_signblock_witness.stack.push_back(std::move(share.second.second));
+    }
+    if (!CheckProof(block, Params().GetConsensus())) {
+        throw JSONRPCError(RPC_VERIFY_ERROR, "Block certificate was rejected");
+    }
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << block;
+    return HexStr(ss);
+},
+    };
+}
+
 static RPCHelpMan getnewblockhex()
 {
     return RPCHelpMan{"getnewblockhex",
@@ -1312,6 +1493,7 @@ static RPCHelpMan getnewblockhex()
                             {"", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "Hex encoded string for commit data"},
                         },
                     },
+                    {"coinbase_script", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "Hex scriptPubKey for the subsidy output. The default is anyone-can-spend where the network allows it."},
                 },
                 RPCResult{
                     RPCResult::Type::STR_HEX, "blockhex", "the block hex",
@@ -1391,6 +1573,24 @@ static RPCHelpMan getnewblockhex()
 
     CScript feeDestinationScript = Params().GetConsensus().mandatory_coinbase_destination;
     if (feeDestinationScript == CScript()) feeDestinationScript = CScript() << OP_TRUE;
+    if (request.params.size() > 3 && !request.params[3].isNull()) {
+        const std::string script_hex = request.params[3].get_str();
+        if (!script_hex.empty()) {
+            if (!IsHex(script_hex)) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "coinbase_script must be hex");
+            }
+            const std::vector<unsigned char> script_bytes = ParseHex(script_hex);
+            if (script_bytes.empty() || script_bytes.size() > 10000) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "coinbase_script has an invalid length");
+            }
+            const CScript requested(script_bytes.begin(), script_bytes.end());
+            const CScript mandatory = Params().GetConsensus().mandatory_coinbase_destination;
+            if (mandatory != CScript() && requested != mandatory) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "This network fixes the coinbase destination");
+            }
+            feeDestinationScript = requested;
+        }
+    }
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     std::unique_ptr<CBlockTemplate> pblocktemplate(BlockAssembler(chainman.ActiveChainstate(), *node.mempool, Params()).CreateNewBlock(feeDestinationScript, std::chrono::seconds(required_wait), &proposed, data_commitments.empty() ? nullptr : &data_commitments));
     if (!pblocktemplate.get()) {
@@ -1805,6 +2005,8 @@ static const CRPCCommand commands[] =
     { "generating",         &combineblocksigs,         },
     { "mining",             &submitheader,             },
     { "generating",         &getnewblockhex,           },
+    { "generating",         &signpqshare,              },
+    { "generating",         &combinepqblock,           },
     { "generating",         &getcompactsketch,         },
     { "generating",         &consumecompactsketch,     },
     { "generating",         &consumegetblocktxn,       },
