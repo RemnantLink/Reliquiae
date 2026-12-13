@@ -1,0 +1,167 @@
+{
+  "schema": "reliquiae-observer-snapshot/v1",
+  "chain": "reliquiae-pqtest",
+  "lab": true,
+  "value": "none",
+  "genesis": "c74f0fe9bb50b2755490fa2133b5de3880fdc9b7c85da4371d306cdd06263a03",
+  "generation": 1797186925398,
+  "snapshot_id": 6,
+  "written_at": 1797186939,
+  "sync": {
+    "height": 6,
+    "best_hash": "1bd7062a4bac397fc7327e8fe6c7995392b7dbfa40c2cf457e80ffc38bd5322b",
+    "headers": 6,
+    "initial_download": false
+  },
+  "network": {
+    "peers": [
+      {
+        "alias": "peer-1",
+        "direction": "outbound",
+        "transport": "xwing-v1",
+        "pq": true,
+        "pq_auth": "verified",
+        "height": 6
+      },
+      {
+        "alias": "peer-2",
+        "direction": "outbound",
+        "transport": "xwing-v1",
+        "pq": true,
+        "pq_auth": "verified",
+        "height": 6
+      }
+    ],
+    "counts": {
+      "total": 2,
+      "pq": 2,
+      "pq_verified": 2
+    }
+  },
+  "policy": {
+    "connections": "xwing-v1",
+    "block_signing": "hybrid-3-of-4",
+    "spend_signatures": "hybrid-v3"
+  },
+  "blocks": [
+    {
+      "height": 6,
+      "hash": "1bd7062a4bac397fc7327e8fe6c7995392b7dbfa40c2cf457e80ffc38bd5322b",
+      "time": 1797186939,
+      "tx_count": 1,
+      "size": 10507,
+      "signers": [
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "height": 5,
+      "hash": "1a02a4664a799982540ebd986bb076b052a1b3bd5cb9165643483fbce5d9a88a",
+      "time": 1797186937,
+      "tx_count": 1,
+      "size": 10507,
+      "signers": [
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "height": 4,
+      "hash": "586eaa50c54855645504e61839eb9ccaf2eaecd3d3854d53a516b5b09a815204",
+      "time": 1797186935,
+      "tx_count": 1,
+      "size": 10507,
+      "signers": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "height": 3,
+      "hash": "ab6b656a23323de7dbf11cbb49f4b1856c90717a44dbf0c5f5e521b5184df866",
+      "time": 1797186933,
+      "tx_count": 1,
+      "size": 10507,
+      "signers": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "height": 2,
+      "hash": "e43eb4286160f32cec710872f5d7db206848db50239611073d95be01f5543bcc",
+      "time": 1797186931,
+      "tx_count": 1,
+      "size": 10507,
+      "signers": [
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "height": 1,
+      "hash": "f01aca107b468ac438fd7141f88b272625aa5e401357353e19ef90f82c74b415",
+      "time": 1797186928,
+      "tx_count": 1,
+      "size": 10651,
+      "signers": [
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "height": 0,
+      "hash": "c74f0fe9bb50b2755490fa2133b5de3880fdc9b7c85da4371d306cdd06263a03",
+      "time": 1296688602,
+      "tx_count": 1,
+      "size": 245,
+      "signers": []
+    }
+  ],
+  "mempool": {
+    "count": 0,
+    "vbytes": 0
+  },
+  "federation": {
+    "threshold": 3,
+    "size": 4,
+    "members": [
+      {
+        "slot": 0,
+        "alias": "member-0",
+        "reachable": true
+      },
+      {
+        "slot": 1,
+        "alias": "member-1",
+        "reachable": true
+      },
+      {
+        "slot": 2,
+        "alias": "member-2",
+        "reachable": true
+      },
+      {
+        "slot": 3,
+        "alias": "member-3",
+        "reachable": true
+      }
+    ],
+    "last_signers": [
+      0,
+      1,
+      3
+    ]
+  },
+  "peg": {
+    "enabled": false,
+    "parent": null
+  }
+}

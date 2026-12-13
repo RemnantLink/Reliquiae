@@ -9,7 +9,9 @@ keep -pqrequireauth=1 and still accept the roster. The wallet addnodes at
 least two members. Blocks and transactions move between the wallet and the
 federation only over P2P. The producer submits each block to member0 and
 times out with an error if the wallet does not receive it, or if a wallet
-transaction never arrives on member0.
+transaction never arrives on member0. `up --snapshot` (or a later `snapshot`
+command) makes that producer write a RemnantLink observer snapshot from the
+wallet relay after every block interval.
 """
 import argparse
 import base64
@@ -21,6 +23,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -40,10 +43,21 @@ MEMBERS = 4
 WALLET_PEERS = 2
 # Localhost inventory trickle is a couple of seconds. Fail visibly past this.
 RELAY_TIMEOUT = 30
+OBSERVER_SCHEMA = 'reliquiae-observer-snapshot/v1'
+OBSERVER_MAX_BYTES = 256 * 1024
+OBSERVER_PEERS = 32
+OBSERVER_BLOCKS = 20
+# No parent daemon is started. node_args keeps peg validation off, and the
+# observer snapshot reports that (enabled false, parent null).
+PEG_ENABLED = False
 
 
 class DevnetError(RuntimeError):
     pass
+
+
+class SnapshotError(DevnetError):
+    """Snapshot path or document was refused. The message contains no RPC text."""
 
 
 def repo_root():
@@ -204,7 +218,8 @@ def node_args(binary, datadir, p2p, rpc, extra):
         '-rpcbind=127.0.0.1', '-rpcallowip=127.0.0.1', '-rpcport=' + str(rpc),
         '-connect=0', '-dnsseed=0', '-dns=0', '-discover=0', '-listenonion=0',
         '-fixedseeds=0', '-upnp=0', '-natpmp=0', '-peertimeout=999999999',
-        '-fallbackfee=0.0002', '-minrelaytxfee=0.00001', '-validatepegin=0',
+        '-fallbackfee=0.0002', '-minrelaytxfee=0.00001',
+        '-validatepegin=' + ('1' if PEG_ENABLED else '0'),
         '-printtoconsole=0',
     ] + extra
 
@@ -291,6 +306,196 @@ def certificate(block):
         return None
     bitmap = int(witness[0], 16)
     return [i for i in range(MEMBERS) if bitmap & (1 << i)]
+
+
+def normalize_snapshot_path(path):
+    raw = os.path.expanduser(str(path))
+    if not raw or '\x00' in raw:
+        raise SnapshotError('snapshot path refused')
+    if not os.path.isabs(raw):
+        raw = os.path.join(os.getcwd(), raw)
+    return Path(os.path.normpath(raw))
+
+
+def prepare_snapshot_path(path):
+    """Parent directory is mode 0700 and owned by this user. Symlinks are refused.
+
+    The immediate parent and the file itself must not be symlinks. A missing
+    parent is created mode 0700. Ancestor symlinks such as macOS /tmp are left
+    alone so the new directory can be created there.
+    """
+    candidate = normalize_snapshot_path(path)
+    if candidate.name in ('', '.', '..'):
+        raise SnapshotError('snapshot path refused')
+    parent = candidate.parent
+    if parent == candidate:
+        raise SnapshotError('snapshot path refused')
+    if candidate.is_symlink():
+        raise SnapshotError('refusing a symlink: ' + str(candidate))
+    if not parent.exists():
+        if parent.is_symlink():
+            raise SnapshotError('refusing a symlink: ' + str(parent))
+        try:
+            os.mkdir(parent, 0o700)
+        except FileExistsError:
+            pass
+        os.chmod(parent, 0o700)
+    if parent.is_symlink() or not parent.is_dir():
+        raise SnapshotError('refusing a symlink: ' + str(parent))
+    directory = parent.stat()
+    if directory.st_uid != os.geteuid():
+        raise SnapshotError('snapshot directory is not owned by the current user')
+    if stat.S_IMODE(directory.st_mode) != 0o700:
+        raise SnapshotError('snapshot directory must be mode 0700')
+    if candidate.exists():
+        current = candidate.lstat()
+        if stat.S_ISLNK(current.st_mode) or not stat.S_ISREG(current.st_mode):
+            raise SnapshotError('refusing a symlink: ' + str(candidate))
+        if current.st_uid != os.geteuid():
+            raise SnapshotError('snapshot file is not owned by the current user')
+    return candidate
+
+
+def remove_snapshot_file(path):
+    """Unlink a regular snapshot this user owns. A symlink is left in place."""
+    if not path:
+        return False
+    candidate = Path(path)
+    try:
+        info = candidate.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+        return False
+    try:
+        candidate.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def cleanup_snapshot(root):
+    path = state_path(root)
+    if not path.is_file():
+        return False
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    return remove_snapshot_file(state.get('snapshot'))
+
+
+def atomic_write_snapshot(path, payload):
+    """Write payload via a temp file in the same directory, fsync, then rename."""
+    if len(payload) > OBSERVER_MAX_BYTES:
+        raise SnapshotError('snapshot exceeds 256 KiB')
+    parent = path.parent
+    name = path.name
+    temporary = '.' + name + '.' + secrets.token_hex(8) + '.tmp'
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY
+    if hasattr(os, 'O_NOFOLLOW'):
+        dir_flags |= os.O_NOFOLLOW
+    try:
+        directory = os.open(str(parent), dir_flags)
+    except OSError:
+        raise SnapshotError('snapshot path refused') from None
+    handle = None
+    try:
+        file_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, 'O_NOFOLLOW'):
+            file_flags |= os.O_NOFOLLOW
+        handle = os.open(temporary, file_flags, 0o600, dir_fd=directory)
+        os.fchmod(handle, 0o600)
+        offset = 0
+        while offset < len(payload):
+            written = os.write(handle, payload[offset:])
+            if written <= 0:
+                raise SnapshotError('snapshot unavailable')
+            offset += written
+        os.fsync(handle)
+        os.close(handle)
+        handle = None
+        try:
+            current = os.lstat(name, dir_fd=directory)
+        except FileNotFoundError:
+            current = None
+        if current is not None and (stat.S_ISLNK(current.st_mode) or not stat.S_ISREG(current.st_mode)):
+            raise SnapshotError('refusing a symlink: ' + str(path))
+        os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+        os.fsync(directory)
+    except SnapshotError:
+        if handle is not None:
+            os.close(handle)
+        try:
+            os.unlink(temporary, dir_fd=directory)
+        except OSError:
+            pass
+        raise
+    except OSError:
+        if handle is not None:
+            os.close(handle)
+        try:
+            os.unlink(temporary, dir_fd=directory)
+        except OSError:
+            pass
+        raise SnapshotError('snapshot path refused') from None
+    finally:
+        os.close(directory)
+
+
+def as_u64(value):
+    if type(value) is not int or value < 0 or value > 2**64 - 1:
+        raise SnapshotError('snapshot unavailable')
+    return value
+
+
+def as_u32(value):
+    if type(value) is not int or value < 0 or value > 2**32 - 1:
+        raise SnapshotError('snapshot unavailable')
+    return value
+
+
+def as_i64(value):
+    if type(value) is not int or value < -2**63 or value > 2**63 - 1:
+        raise SnapshotError('snapshot unavailable')
+    return value
+
+
+def is_hex64(value):
+    return isinstance(value, str) and len(value) == 64 and all(ch in '0123456789abcdef' for ch in value)
+
+
+def forbid_observer_text(value):
+    if isinstance(value, str):
+        if ':' in value or '127.0.0.1' in value or '\\' in value:
+            raise SnapshotError('snapshot unavailable')
+        if '/' in value and value != OBSERVER_SCHEMA:
+            raise SnapshotError('snapshot unavailable')
+        return
+    if isinstance(value, list):
+        for item in value:
+            forbid_observer_text(item)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if type(key) is not str or ':' in key or '/' in key:
+                raise SnapshotError('snapshot unavailable')
+            forbid_observer_text(item)
+        return
+    if value is None or type(value) is bool or type(value) is int:
+        return
+    raise SnapshotError('snapshot unavailable')
+
+
+def encode_observer(document):
+    forbid_observer_text(document)
+    text = json.dumps(document, indent=2, allow_nan=False, ensure_ascii=True) + '\n'
+    if '127.0.0.1' in text:
+        raise SnapshotError('snapshot unavailable')
+    payload = text.encode('utf-8')
+    if len(payload) > OBSERVER_MAX_BYTES:
+        raise SnapshotError('snapshot exceeds 256 KiB')
+    return payload
 
 
 def amount_map(value):
@@ -382,8 +587,11 @@ def control_call(host, port, payload, timeout=300):
     return json.loads(buf.decode(), parse_float=Decimal)
 
 
-def cmd_up(root, bindir, interval):
+def cmd_up(root, bindir, interval, snapshot_path=None):
     ensure_outside_repo(root)
+    prepared_snapshot = None
+    if snapshot_path is not None:
+        prepared_snapshot = str(prepare_snapshot_path(snapshot_path))
     if root.exists():
         raise DevnetError('datadir already exists; run down and reset first: ' + str(root))
     elementsd = bindir / 'elementsd'
@@ -398,7 +606,11 @@ def cmd_up(root, bindir, interval):
             'pids': [],
             'nodes': [],
             'mock_time': int(time.time()),
+            'generation': time.time_ns() // 1_000_000,
+            'peg_enabled': PEG_ENABLED,
         }
+        if prepared_snapshot is not None:
+            state['snapshot'] = prepared_snapshot
         save_state(root, state)
         # The wallet has to be up first: its pq_identity is a -pqpeer pin on every member.
         wallet = start_node(elementsd, root, 'wallet', [
@@ -469,9 +681,12 @@ def cmd_up(root, bindir, interval):
             raise DevnetError('producer ping failed')
     except Exception:
         stop_recorded(root)
+        cleanup_snapshot(root)
         raise
     print('devnet up: ' + str(root))
     print('members 0..3 on 127.0.0.1, wallet linked over P2P, block interval ' + str(interval) + 's')
+    if prepared_snapshot is not None:
+        print('observer snapshot: ' + prepared_snapshot)
 
 
 def cmd_down(root):
@@ -481,7 +696,10 @@ def cmd_down(root):
         return
     check_marker(root)
     stop_recorded(root)
+    removed = cleanup_snapshot(root)
     print('devnet stopped')
+    if removed:
+        print('snapshot removed')
 
 
 def cmd_reset(root):
@@ -491,8 +709,29 @@ def cmd_reset(root):
         return
     check_marker(root)
     stop_recorded(root)
+    cleanup_snapshot(root)
     shutil.rmtree(root)
     print('datadir removed')
+
+
+def cmd_snapshot(root, path):
+    """Point the running producer at PATH and write one snapshot now."""
+    ensure_outside_repo(root)
+    prepared = prepare_snapshot_path(path)
+    state = load_state(root)
+    control = state.get('control')
+    producer = state.get('producer_pid')
+    if not control or not producer or not owned(producer, root):
+        raise SnapshotError('block producer is not running')
+    reply = control_call(control['host'], control['port'], {
+        'token': state['token'], 'cmd': 'snapshot', 'path': str(prepared),
+    }, timeout=120)
+    if not reply.get('ok'):
+        message = reply.get('error') if isinstance(reply.get('error'), str) else ''
+        if not message or '127.0.0.1' in message or '\n' in message:
+            message = 'snapshot path refused'
+        raise SnapshotError(message)
+    print('snapshot: ' + str(prepared))
 
 
 def cmd_status(root):
@@ -577,6 +816,19 @@ class Producer:
         self.stop = threading.Event()
         self.log_path = root / 'producer.log'
         self.interval = float(self.state['interval_seconds'])
+        generation = self.state.get('generation')
+        self.generation = generation if type(generation) is int and 0 <= generation <= 2**64 - 1 else None
+        self.snapshot_id = 0
+        self.peer_aliases = {}
+        self.next_peer_alias = 1
+        self.genesis = None
+        self.snapshot_path = None
+        recorded = self.state.get('snapshot')
+        if recorded:
+            try:
+                self.snapshot_path = prepare_snapshot_path(recorded)
+            except SnapshotError as exc:
+                self.log(str(exc))
 
     def log(self, message):
         with open(self.log_path, 'a') as handle:
@@ -685,6 +937,8 @@ class Producer:
         if command == 'stop':
             self.stop.set()
             return {'ok': True}
+        if command == 'snapshot':
+            return self.command_snapshot(request.get('path'))
         if command != 'mine':
             return {'ok': False, 'error': 'unknown command'}
         count = int(request.get('count', 0))
@@ -697,6 +951,7 @@ class Producer:
                 if self.stop.is_set():
                     return {'ok': False, 'error': 'stopped', 'hashes': hashes}
                 hashes.append(self.produce(script if index == 0 else None))
+            self.write_snapshot()
         return {'ok': True, 'height': self.member[0].call('getblockcount'), 'hashes': hashes}
 
     def serve(self, sock):
@@ -745,19 +1000,264 @@ class Producer:
                     self.produce(None)
                 except Exception as exc:
                     self.log('block failed: ' + str(exc))
+                self.write_snapshot()
             self.stop.wait(self.interval)
         sock.close()
+
+    def peer_alias(self, peer):
+        identity = peer.get('pq_identity')
+        if type(identity) is str and is_hex64(identity.lower()):
+            key = identity.lower()
+        else:
+            node_id = peer.get('id')
+            if type(node_id) is not int:
+                return None
+            key = 'id:' + str(node_id)
+        alias = self.peer_aliases.get(key)
+        if alias is None:
+            alias = 'peer-' + str(self.next_peer_alias)
+            self.next_peer_alias += 1
+            self.peer_aliases[key] = alias
+        return alias
+
+    def publishable_peer(self, peer):
+        inbound = peer.get('inbound')
+        if inbound is True:
+            direction = 'inbound'
+        elif inbound is False:
+            direction = 'outbound'
+        else:
+            return None
+        transport = peer.get('transport_protocol_type')
+        if transport not in ('xwing-v1', 'v1'):
+            return None
+        pq = peer.get('pq')
+        if type(pq) is not bool:
+            return None
+        auth = peer.get('pq_auth')
+        if auth not in ('verified', 'none'):
+            return None
+        height = None
+        for key in ('synced_headers', 'startingheight'):
+            candidate = peer.get(key)
+            if type(candidate) is int and 0 <= candidate <= 2**64 - 1:
+                height = candidate
+                break
+        alias = self.peer_alias(peer)
+        if alias is None:
+            return None
+        return {
+            'alias': alias,
+            'direction': direction,
+            'transport': transport,
+            'pq': pq,
+            'pq_auth': auth,
+            'height': height,
+        }
+
+    def signer_slots(self, block):
+        try:
+            found = certificate(block)
+        except (TypeError, ValueError):
+            return []
+        if not found:
+            return []
+        slots = []
+        for slot in found:
+            if type(slot) is not int or not 0 <= slot <= 255:
+                raise SnapshotError('snapshot unavailable')
+            slots.append(slot)
+        return slots
+
+    def recent_blocks(self, tip_hash):
+        # getblock verbosity 1 includes txids. Only height, hash, time, count,
+        # size, and the certificate bitmap are copied out.
+        blocks = []
+        current = tip_hash
+        seen = set()
+        previous_height = None
+        while current and current not in seen and len(blocks) < OBSERVER_BLOCKS:
+            seen.add(current)
+            block = self.wallet.call('getblock', current, 1)
+            if not isinstance(block, dict):
+                raise SnapshotError('snapshot unavailable')
+            digest = block.get('hash')
+            if type(digest) is not str or not is_hex64(digest.lower()):
+                raise SnapshotError('snapshot unavailable')
+            height = as_u64(block.get('height'))
+            if previous_height is not None and height != previous_height - 1:
+                break
+            entry = {
+                'height': height,
+                'hash': digest.lower(),
+                'time': as_i64(block.get('time')),
+                'tx_count': as_u32(block.get('nTx')),
+                'size': as_u32(block.get('size')),
+                'signers': self.signer_slots(block),
+            }
+            blocks.append(entry)
+            if height == 0:
+                break
+            previous_height = height
+            parent = block.get('previousblockhash')
+            current = parent.lower() if type(parent) is str else None
+        return blocks
+
+    def genesis_hash(self):
+        if self.genesis is None:
+            value = self.wallet.call('getblockhash', 0)
+            if type(value) is not str or not is_hex64(value.lower()):
+                raise SnapshotError('snapshot unavailable')
+            self.genesis = value.lower()
+        return self.genesis
+
+    def member_rows(self):
+        rows = []
+        for slot in range(MEMBERS):
+            reachable = False
+            if slot < len(self.member):
+                try:
+                    height = self.member[slot].call('getblockcount', timeout=5)
+                    reachable = type(height) is int and height >= 0
+                except (DevnetError, OSError):
+                    reachable = False
+            rows.append({'slot': slot, 'alias': 'member-' + str(slot), 'reachable': reachable})
+        return rows
+
+    def observer_document(self, snapshot_id):
+        if self.generation is None:
+            raise SnapshotError('snapshot unavailable')
+        info = self.wallet.call('getblockchaininfo')
+        if not isinstance(info, dict) or info.get('chain') != CHAIN:
+            raise SnapshotError('snapshot unavailable')
+        tip = info.get('bestblockhash')
+        if type(tip) is not str or not is_hex64(tip.lower()):
+            raise SnapshotError('snapshot unavailable')
+        initial = info.get('initialblockdownload')
+        if type(initial) is not bool:
+            raise SnapshotError('snapshot unavailable')
+        blocks = self.recent_blocks(tip.lower())
+        if not blocks or blocks[0]['hash'] != tip.lower():
+            raise SnapshotError('snapshot unavailable')
+        peers = self.wallet.call('getpeerinfo')
+        if not isinstance(peers, list):
+            raise SnapshotError('snapshot unavailable')
+        rows = []
+        for peer in peers:
+            if isinstance(peer, dict):
+                row = self.publishable_peer(peer)
+                if row is not None:
+                    rows.append(row)
+        rows.sort(key=lambda row: int(row['alias'].split('-', 1)[1]))
+        pool = self.wallet.call('getmempoolinfo')
+        raw = self.wallet.call('getrawmempool')
+        if not isinstance(pool, dict) or not isinstance(raw, list):
+            raise SnapshotError('snapshot unavailable')
+        enabled = self.state.get('peg_enabled', PEG_ENABLED)
+        if enabled is True:
+            peg = {'enabled': True, 'parent': 'bitcoin-regtest'}
+        elif enabled is False:
+            peg = {'enabled': False, 'parent': None}
+        else:
+            raise SnapshotError('snapshot unavailable')
+        return {
+            'schema': OBSERVER_SCHEMA,
+            'chain': CHAIN,
+            'lab': True,
+            'value': 'none',
+            'genesis': self.genesis_hash(),
+            'generation': as_u64(self.generation),
+            'snapshot_id': as_u64(snapshot_id),
+            'written_at': as_i64(int(time.time())),
+            'sync': {
+                'height': as_u64(info.get('blocks')),
+                'best_hash': tip.lower(),
+                'headers': as_u64(info.get('headers')),
+                'initial_download': initial,
+            },
+            'network': {
+                'peers': rows[:OBSERVER_PEERS],
+                'counts': {
+                    'total': as_u32(len(rows)),
+                    'pq': as_u32(sum(1 for row in rows if row['pq'])),
+                    'pq_verified': as_u32(sum(1 for row in rows if row['pq'] and row['pq_auth'] == 'verified')),
+                },
+            },
+            'policy': {
+                'connections': 'xwing-v1',
+                'block_signing': 'hybrid-3-of-4',
+                'spend_signatures': 'hybrid-v3',
+            },
+            'blocks': blocks,
+            'mempool': {
+                'count': as_u32(pool.get('size')),
+                'vbytes': as_u64(pool.get('bytes')),
+            },
+            'federation': {
+                'threshold': 3,
+                'size': 4,
+                'members': self.member_rows(),
+                'last_signers': list(blocks[0]['signers']),
+            },
+            'peg': peg,
+        }
+
+    def write_snapshot(self):
+        if self.snapshot_path is None or self.generation is None:
+            return False
+        try:
+            self.snapshot_path = prepare_snapshot_path(self.snapshot_path)
+            payload = encode_observer(self.observer_document(self.snapshot_id + 1))
+            atomic_write_snapshot(self.snapshot_path, payload)
+        except SnapshotError as exc:
+            self.log(str(exc))
+            return False
+        except Exception as exc:
+            self.log('snapshot skipped: ' + exc.__class__.__name__)
+            return False
+        self.snapshot_id += 1
+        self.log('snapshot ' + str(self.snapshot_id))
+        return True
+
+    def command_snapshot(self, raw_path):
+        try:
+            path = prepare_snapshot_path(raw_path or '')
+        except SnapshotError as exc:
+            return {'ok': False, 'error': str(exc)}
+        with self.lock:
+            previous = self.snapshot_path
+            self.snapshot_path = path
+            if not self.write_snapshot():
+                self.snapshot_path = previous
+                return {'ok': False, 'error': 'snapshot unavailable'}
+            current = self.snapshot_path
+
+            def remember(state):
+                state['snapshot'] = str(current)
+
+            self.state = locked_update(self.root, remember)
+            if previous is not None and previous != current:
+                remove_snapshot_file(previous)
+        return {'ok': True, 'snapshot_id': self.snapshot_id}
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description='Local reliquiae-pqtest devnet')
-    parser.add_argument('command', choices=('up', 'down', 'status', 'demo', 'reset', '_produce'))
+    parser.add_argument('command', choices=('up', 'down', 'status', 'demo', 'reset', 'snapshot', '_produce'))
+    parser.add_argument('snapshot_path', nargs='?', type=Path, help='Output path for the snapshot command')
     parser.add_argument('--datadir-root', type=Path, help='Runtime directory. Default: $TMPDIR/reliquiae-pqtest-devnet')
     parser.add_argument('--bin-dir', type=Path, help='Directory containing elementsd. Default: <repo>/.tmp/build/src')
     parser.add_argument('--interval', type=float, default=10, help='Seconds between blocks (default: 10)')
+    parser.add_argument('--snapshot', type=Path, help='Write an observer snapshot here while the devnet is up')
     args = parser.parse_args(argv)
     if args.interval <= 0:
         parser.error('--interval must be positive')
+    if args.command == 'snapshot' and args.snapshot_path is None:
+        parser.error('usage: devnet.py snapshot PATH')
+    if args.snapshot_path is not None and args.command != 'snapshot':
+        parser.error('PATH is only valid with the snapshot command')
+    if args.snapshot is not None and args.command != 'up':
+        parser.error('--snapshot is only valid with up')
     root = resolve_dir(args.datadir_root or default_datadir())
     bindir = resolve_dir(args.bin_dir or (repo_root() / '.tmp' / 'build' / 'src'))
     return args, root, bindir
@@ -767,7 +1267,7 @@ def main(argv):
     args, root, bindir = parse_args(argv)
     try:
         if args.command == 'up':
-            cmd_up(root, bindir, args.interval)
+            cmd_up(root, bindir, args.interval, args.snapshot)
         elif args.command == 'down':
             cmd_down(root)
         elif args.command == 'status':
@@ -776,6 +1276,8 @@ def main(argv):
             cmd_demo(root)
         elif args.command == 'reset':
             cmd_reset(root)
+        elif args.command == 'snapshot':
+            cmd_snapshot(root, args.snapshot_path)
         elif args.command == '_produce':
             Producer(root).run()
     except DevnetError as exc:
