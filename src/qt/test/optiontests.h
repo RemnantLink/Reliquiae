@@ -20,6 +20,8 @@ private Q_SLOTS:
     void displayUnits();
     void customUnitLabel();
     void networkStatus();
+    void peerSessions();
+    void federationReorg();
 
 private:
     interfaces::Node& m_node;

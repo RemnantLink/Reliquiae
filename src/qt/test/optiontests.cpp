@@ -6,6 +6,8 @@
 #include <qt/bitcoin.h>
 #include <qt/bitcoinunits.h>
 #include <qt/guiutil.h>
+#include <qt/federationtab.h>
+#include <qt/peertablemodel.h>
 #include <qt/networkstyle.h>
 #include <qt/reliquiaestyle.h>
 #include <qt/test/optiontests.h>
@@ -109,4 +111,51 @@ void OptionTests::networkStatus()
     QCOMPARE(node.connections->text(), QString("1 connection"));
     node.setConnections(0, false);
     QCOMPARE(node.connections->text(), QString("Network disabled"));
+}
+
+void OptionTests::peerSessions()
+{
+    using M = PeerTableModel;
+    CNodeStats peer{};
+    peer.transport_protocol_type = "detecting";
+    peer.nVersion = 70016;
+    QCOMPARE(M::identity(peer), QString("Pending"));
+    peer.transport_protocol_type = "xwing-v1";
+    peer.pq = true;
+    peer.pq_identity = std::string(64, 'a');
+    QCOMPARE(M::sessionColumn(peer, M::PQ), QString("Yes"));
+    QCOMPARE(M::sessionColumn(peer, M::Transport), QString("xwing-v1"));
+    QCOMPARE(M::identity(peer), QString("None"));
+    QCOMPARE(Reliquiae::abbreviated(QString::fromStdString(peer.pq_identity)), QString("aaaaaaaaaaaa…aaaaaaaaaa"));
+    peer.pq_verified = true;
+    QCOMPARE(M::identity(peer), QString("Verified"));
+    peer.nVersion = 0;
+    QCOMPARE(M::identity(peer), QString("Pending"));
+    peer.nVersion = 70016;
+    peer.pq_verified = false;
+    peer.pq_identity.clear();
+    QCOMPARE(M::identity(peer), QString("None"));
+}
+
+void OptionTests::federationReorg()
+{
+    using namespace interfaces;
+    FederationBlockModel model;
+    FederationSnapshot snapshot;
+    snapshot.blocks = {{uint256::ONE, 2, FederationCertificate{0x0d, 10134}},
+                       {uint256S("03"), 1, {}}, {uint256{}, 0, {}}};
+    QVERIFY(model.replace(uint256::ONE, snapshot));
+    QCOMPARE(model.index(0, 1).data(Qt::AccessibleTextRole).toString(), QString("Signed"));
+    QCOMPARE(model.index(0, 2).data(Qt::AccessibleTextRole).toString(), QString("Skipped"));
+    QCOMPARE(model.index(1, 2).data().toString(), QString("Unknown"));
+    QCOMPARE(model.index(2, 1).data().toString(), QString("Genesis"));
+    QCOMPARE(Reliquiae::signerSlots(0x0d), QString("0, 2, 3"));
+    auto replacement = snapshot;
+    replacement.blocks[0] = {uint256S("02"), 2, FederationCertificate{0x0e, 10134}};
+    QVERIFY(model.replace(uint256S("02"), replacement));
+    QVERIFY(!model.replace(uint256S("02"), snapshot));
+    QCOMPARE(model.index(0, 1).data(Qt::AccessibleTextRole).toString(), QString("Skipped"));
+    QCOMPARE(model.index(0, 2).data(Qt::AccessibleTextRole).toString(), QString("Signed"));
+    QVERIFY(model.replace(uint256S("02"), {}));
+    QCOMPARE(model.rowCount(), 0);
 }

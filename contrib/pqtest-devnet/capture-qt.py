@@ -18,12 +18,13 @@ import devnet
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / '.tmp/build-qt/src'
-OUTPUT = ROOT / '.tmp/phase2'
-PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'node-information',
-         'node-console', 'node-traffic', 'node-peers')
+OUTPUT = ROOT / '.tmp/phase3'
+PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'transaction-detail',
+         'node-information',
+         'node-console', 'node-traffic', 'node-peers', 'node-federation')
 
 
-def capture(run, peer, payee, theme, compact):
+def capture(run, peer, identity, payee, theme, compact):
     size = (1024, 700) if compact else (1280, 800)
     work = run / (theme + ('-compact' if compact else ''))
     shots = work / 'shots'
@@ -41,6 +42,10 @@ def capture(run, peer, payee, theme, compact):
             '-wallet=Lab wallet', '-connect=' + peer, '-listen=0', '-listenonion=0',
             '-dnsseed=0', '-fixedseeds=0', '-discover=0', '-splash=0',
             '-validatepegin=0', '-fallbackfee=0.0002', '-printtoconsole=1']
+    # Exercise both trust policies on fresh sessions. The compact views
+    # deliberately leave this non-member relay unpinned.
+    if not compact:
+        args.append('-pqpeer=' + identity)
     with (work / 'qt.log').open('w') as log:
         subprocess.run(args, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
 
@@ -86,6 +91,7 @@ def main():
         nodes = json.loads((data / 'devnet.json').read_text())['nodes']
         relay = next(n for n in nodes if n['role'] == 'relay')
         rpc = devnet.rpc_for(relay)
+        identity = rpc.call('getnetworkinfo')['pq_identity']
         payee = rpc.call('getnewaddress', wallet='payee')
         for tx in rpc.call('listtransactions', wallet='payer'):
             if tx.get('category') == 'send' and tx.get('address'):
@@ -94,7 +100,7 @@ def main():
                 rpc.call('setlabel', tx['address'], 'Devnet funding', wallet='payer')
         # Give the activity list real labelled incoming payments as well.
         payments = []
-        for label in ('Test node 01', 'Lab transfer', 'Devnet faucet', 'Relay test'):
+        for label in ('Test node 01', 'Lab transfer', 'Devnet faucet', 'Relay test', 'Wallet test', 'Lab funding'):
             dest = rpc.call('getnewaddress', label, wallet='payer')
             payments.append(rpc.call('sendtoaddress', wallet='payee',
                                      named={'address': dest, 'amount': 0.1, 'fee_rate': 2}))
@@ -104,7 +110,7 @@ def main():
                                       for txid in payments), 'incoming payment confirmations', 60)
         rpc.call('backupwallet', str(run / 'payer.dat'), wallet='payer')
         with ThreadPoolExecutor(max_workers=4) as pool:
-            jobs = [pool.submit(capture, run, relay['listen'], payee, theme, compact)
+            jobs = [pool.submit(capture, run, relay['listen'], identity, payee, theme, compact)
                     for theme in ('light', 'dark') for compact in (False, True)]
             files = [pair for job in jobs for pair in job.result()]
     finally:

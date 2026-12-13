@@ -17,6 +17,9 @@
 #include <qt/reliquiaestyle.h>
 #include <wallet/coincontrol.h>
 #include <consensus/validation.h>
+#include <consensus/hybrid_block.h>
+#include <node/miner.h>
+#include <pq_key.h>
 #include <QComboBox>
 #include <QClipboard>
 #include <QSettings>
@@ -24,6 +27,12 @@
 #include <qt/sendcoinsdialog.h>
 #include <qt/sendcoinsentry.h>
 #include <qt/transactiontablemodel.h>
+#include <qt/transactiondesc.h>
+#include <qt/transactiondescdialog.h>
+#include <qt/rpcconsole.h>
+#include <QTabWidget>
+#include <QToolButton>
+#include <QTableView>
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
 #include <key_io.h>
@@ -459,6 +468,39 @@ void WalletTests::hybridWalletPages()
     QCOMPARE(payment.fee, CAmount{31920});
     QCOMPARE(valueFor(payment.total, ::policyAsset), COIN + 31920);
 
+    // Check the actual signed input against its spent program, independently
+    // of the receiving address, and fail closed for absent or mismatched data.
+    using Desc = TransactionDesc;
+    const auto& prevout = tx.getWtx()->vin.front().prevout;
+    interfaces::TransactionEvidence evidence;
+    QVERIFY(Desc::inspect(evidence, BitcoinUnits::BTC).type == Desc::Input::Unknown);
+    evidence.transaction = tx.getWtx();
+    evidence.spent_scripts.push_back(model.wallet().getTx(prevout.hash)->vout[prevout.n].scriptPubKey);
+    auto facts = Desc::inspect(evidence, BitcoinUnits::BTC);
+    QVERIFY(facts.type == Desc::Input::Hybrid && facts.witness);
+    QCOMPARE(*facts.witness, quint64{5369});
+    QCOMPARE(facts.stack, quint64{5366});
+    QCOMPARE(facts.bitmap, 0);
+    QVERIFY(facts.fee.contains("0.00031920"));
+    CMutableTransaction malformed(*tx.getWtx());
+    malformed.witness.vtxinwit.front().scriptWitness.stack.back().pop_back();
+    evidence.transaction = MakeTransactionRef(malformed);
+    QVERIFY(Desc::inspect(evidence, BitcoinUnits::BTC).type == Desc::Input::Unknown);
+    CMutableTransaction mixed(*tx.getWtx());
+    mixed.vin.emplace_back(COutPoint(uint256::ONE, 2));
+    mixed.vin.back().m_is_pegin = true;
+    evidence.transaction = MakeTransactionRef(mixed);
+    facts = Desc::inspect(evidence, BitcoinUnits::BTC);
+    QVERIFY(facts.type == Desc::Input::Mixed && !facts.witness);
+    QCOMPARE(facts.inputs.size(), 2);
+    QVERIFY(facts.inputs.back().contains("Peg-in"));
+    evidence.transaction = tx.getWtx();
+    evidence.spent_scripts.front()->back() ^= 1;
+    QVERIFY(Desc::inspect(evidence, BitcoinUnits::BTC).type == Desc::Input::Unknown);
+    evidence.spent_scripts.clear();
+    evidence.pruned = true;
+    QVERIFY(Desc::inspect(evidence, BitcoinUnits::BTC).type == Desc::Input::Pruned);
+
     recipients.front().fSubtractFeeFromAmount = true;
     const auto subtract = model.previewPayment(recipients, control);
     QVERIFY(subtract);
@@ -514,6 +556,65 @@ void WalletTests::hybridWalletPages()
     send.findChild<QPushButton*>("addButton")->click();
     QCOMPARE(entries->count(), 2);
 
+    const auto snapshot = m_node.getFederation();
+    QCOMPARE(snapshot.members, size_t{4});
+    QCOMPARE(snapshot.threshold, 3U);
+    QCOMPARE(snapshot.blocks.size(), size_t{1});
+    QVERIFY(!snapshot.blocks.front().certificate);
+    QVERIFY(!m_node.getTransactionEvidence(tx.getWtx(), uint256::ONE, 0).block.certificate);
+    TransactionView history(style.get());
+    history.setModel(&model);
+    auto* table = history.findChild<QTableView*>("transactionView");
+    QVERIFY(table);
+    using M = TransactionTableModel;
+    QCOMPARE(table->model()->columnCount(), int(M::Signers) + 1);
+    auto index = table->model()->index(0, M::Signers);
+    QTRY_VERIFY(index.data(M::FactsRole).isValid());
+    QVERIFY(!index.data(M::CertificateRole).isValid());
+    QCOMPARE(index.data().toString(), QString("Unavailable"));
+    QCOMPARE(index.data(M::DepthRole).toLongLong(), qint64{1});
+    QCOMPARE(index.data(M::BlockHashRole).toString(), QString::fromStdString(Params().HashGenesisBlock().GetHex()));
+    history.setPrivacy(true);
+    {
+        TransactionDescDialog detail(index, &history);
+        for (auto* field : detail.findChildren<QLabel*>()) QVERIFY(!field->text().contains("5.00000000"));
+        detail.reject();
+    }
+    table->selectRow(0);
+    QTest::keyClick(table, Qt::Key_Return);
+    auto* opened = history.findChild<TransactionDescDialog*>("transactionDetail");
+    QVERIFY(opened && opened->isVisible());
+    QTest::keyClick(opened, Qt::Key_Escape);
+    QVERIFY(!opened->isVisible());
+
+    // A wallet notification can change status even without a new tip.
+    {
+        LOCK(wallet->cs_wallet);
+        auto& funding = wallet->mapWallet.at(prevout.hash);
+        funding.m_state = wallet::TxStateInactive{};
+    }
+    model.getTransactionTableModel()->updateTransaction(QString::fromStdString(prevout.hash.GetHex()), CT_UPDATED, true);
+    QCOMPARE(index.data(M::DepthRole).toLongLong(), qint64{0});
+    QCOMPARE(index.data().toString(), QString("Pending"));
+    QVERIFY(!index.data(M::BlockHashRole).isValid());
+    QVERIFY(!index.data(M::CertificateRole).isValid());
+
+    RPCConsole console(m_node, style.get(), nullptr);
+    QCOMPARE(console.tabs().size(), size_t{5});
+    auto* tabs = console.findChild<QTabWidget*>("tabWidget");
+    QVERIFY(tabs);
+    for (const auto tab : console.tabs()) {
+        console.setTabFocus(tab);
+        QCOMPARE(tabs->currentIndex(), int(tab));
+        QVERIFY(!console.tabShortcut(tab).isEmpty());
+    }
+    QCOMPARE(tabs->currentWidget()->objectName(), QString("tab_federation"));
+    auto* members = console.findChild<QTableView*>("memberTable");
+    QVERIFY(members);
+    QCOMPARE(members->model()->rowCount(), 4);
+    for (int i = 0; i < 4; ++i) QCOMPARE(members->model()->index(i, 1).data().toString(), QString("Unknown"));
+    QVERIFY(!console.findChild<QToolButton*>("clearButton")->shortcut().isEmpty());
+
     CMutableTransaction unresolved(*tx.getWtx());
     unresolved.vin[0].prevout.hash.SetNull();
     tx.setWtx(MakeTransactionRef(unresolved));
@@ -521,4 +622,60 @@ void WalletTests::hybridWalletPages()
     unresolved.vin[0].m_is_pegin = true;
     tx.setWtx(MakeTransactionRef(unresolved));
     QVERIFY(tx.payment(model.wallet()).inputs == WalletModelTransaction::Payment::Inputs::Peg);
+}
+
+void WalletTests::certificateReorg()
+{
+    TestingSetup test{CBaseChainParams::PQTEST};
+    ::policyAsset = Params().GetConsensus().pegged_asset;
+    m_node.setContext(&test.m_node);
+    CBlockIndex::SetNodeContext(&test.m_node);
+    auto& chainman = *test.m_node.chainman;
+    auto& state = chainman.ActiveChainstate();
+    auto block = node::BlockAssembler(state, *test.m_node.mempool, Params()).CreateNewBlock(CScript() << OP_TRUE)->block;
+    {
+        LOCK(cs_main);
+        unsigned int nonce{0};
+        node::IncrementExtraNonce(&block, chainman.ActiveChain().Tip(), nonce);
+    }
+    const auto& params = Params().GetConsensus();
+    // Public C2a fixtures. Keep the coinbase and height identical across
+    // forks, changing the header and the actual subset of signers.
+    auto connectBlock = [&](uint8_t bitmap) {
+        const auto digest = hybrid_block::SignatureHash(block, params.hashGenesisBlock, params.block_federation->chain_id);
+        auto& stack = block.m_signblock_witness.stack;
+        stack = {{bitmap}};
+        for (int i = 0; i < 4; ++i) {
+            if (!(bitmap & (1 << i))) continue;
+            pq::SigningKey key{};
+            pq::Key scalar{};
+            scalar.back() = 20 + i;
+            key.schnorr.Set(scalar.begin(), scalar.end(), true);
+            key.ml_seed.front() = 100 + i;
+            stack.emplace_back(64);
+            stack.emplace_back(hybrid::ML_SIGNATURE_BYTES);
+            QVERIFY(key.Sign(digest, hybrid_block::TAG, stack[stack.size() - 2], stack.back()));
+        }
+        QVERIFY(chainman.ProcessNewBlock(Params(), std::make_shared<const CBlock>(block), true, nullptr));
+        QCOMPARE(m_node.getBestBlockHash(), block.GetHash());
+    };
+    connectBlock(0x0b);
+    const auto original = block.GetHash();
+    auto evidence = m_node.getTransactionEvidence(block.vtx.front(), original, 1);
+    QVERIFY(evidence.block.certificate);
+    QCOMPARE(evidence.block.certificate->bitmap, uint8_t{0x0b});
+    QCOMPARE(evidence.block.certificate->bytes, size_t{10134});
+    auto* old = WITH_LOCK(cs_main, return chainman.ActiveChain().Tip());
+    BlockValidationState validation;
+    QVERIFY(state.InvalidateBlock(validation, old));
+    QVERIFY(!m_node.getTransactionEvidence(block.vtx.front(), original, 1).block.certificate);
+    ++block.nTime;
+    connectBlock(0x07);
+    QVERIFY(!m_node.getTransactionEvidence(block.vtx.front(), original, 1).block.certificate);
+    evidence = m_node.getTransactionEvidence(block.vtx.front(), block.GetHash(), 1);
+    QVERIFY(evidence.block.certificate);
+    QCOMPARE(evidence.block.certificate->bitmap, uint8_t{7});
+    const auto federation = m_node.getFederation();
+    QVERIFY(federation.blocks.front().certificate);
+    QCOMPARE(federation.blocks.front().certificate->bitmap, uint8_t{7});
 }
