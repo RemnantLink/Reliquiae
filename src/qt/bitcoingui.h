@@ -75,6 +75,9 @@ public:
     explicit BitcoinGUI(interfaces::Node& node, const PlatformStyle *platformStyle, const NetworkStyle *networkStyle, QWidget *parent = nullptr);
     ~BitcoinGUI();
 
+    /** Development aid: save each page as a PNG in dir, then request quit. Used with -platform offscreen. */
+    void captureScreenshots(const QString& dir, int delay_ms);
+
     /** Set the client model.
         The client model represents the part of the core that communicates with the P2P network, and is wallet-agnostic.
     */

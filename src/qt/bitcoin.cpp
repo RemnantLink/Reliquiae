@@ -396,6 +396,8 @@ void BitcoinApplication::initializeResult(bool success, interfaces::BlockAndHead
         }
         Q_EMIT splashFinished();
         Q_EMIT windowShown(window);
+        const QString shots = QString::fromLocal8Bit(qgetenv("RELIQUIAE_QT_SCREENSHOT_DIR"));
+        if (!shots.isEmpty()) window->captureScreenshots(shots, 8000);
 
         pollShutdownTimer->start(SHUTDOWN_POLLING_DELAY);
     } else {

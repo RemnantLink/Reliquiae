@@ -31,6 +31,7 @@
 #endif
 
 #include <functional>
+#include <memory>
 #include <chain.h>
 #include <chainparams.h>
 #include <interfaces/handler.h>
@@ -56,6 +57,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QDebug>
 #include <QStatusBar>
 #include <QStyle>
 #include <QSystemTrayIcon>
@@ -1548,4 +1550,41 @@ void UnitDisplayStatusBarControl::onMenuSelection(QAction* action)
     {
         optionsModel->setDisplayUnit(action->data());
     }
+}
+
+void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
+{
+    // Each step selects a page, then grabs it after layout and model updates settle.
+    struct Step { QString name; std::function<void()> select; std::function<QWidget*()> target; };
+    auto main = [this] { return static_cast<QWidget*>(this); };
+    auto node = [this] { return static_cast<QWidget*>(rpcConsole); };
+    auto steps = std::make_shared<std::vector<Step>>();
+#ifdef ENABLE_WALLET
+    if (walletFrame) {
+        steps->push_back({"overview", [this] { gotoOverviewPage(); }, main});
+        steps->push_back({"send", [this] { gotoSendCoinsPage(); }, main});
+        steps->push_back({"receive", [this] { gotoReceiveCoinsPage(); }, main});
+        steps->push_back({"transactions", [this] { gotoHistoryPage(); }, main});
+    }
+#endif
+    steps->push_back({"node-information", [this] { showDebugWindow(); rpcConsole->setTabFocus(RPCConsole::TabTypes::INFO); }, node});
+    steps->push_back({"node-console", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::CONSOLE); }, node});
+    steps->push_back({"node-traffic", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::GRAPH); }, node});
+    steps->push_back({"node-peers", [this] { rpcConsole->setTabFocus(RPCConsole::TabTypes::PEERS); }, node});
+    resize(1100, 720);
+    rpcConsole->resize(1000, 680);
+    auto next = std::make_shared<std::function<void(size_t)>>();
+    *next = [this, dir, steps, next](size_t i) {
+        if (i == steps->size()) {
+            Q_EMIT quitRequested();
+            return;
+        }
+        (*steps)[i].select();
+        QTimer::singleShot(800, this, [this, dir, steps, next, i] {
+            const QString path = dir + "/" + (*steps)[i].name + ".png";
+            if (!(*steps)[i].target()->grab().save(path)) qWarning() << "screenshot failed:" << path;
+            (*next)(i + 1);
+        });
+    };
+    QTimer::singleShot(delay_ms, this, [next] { (*next)(0); });
 }
