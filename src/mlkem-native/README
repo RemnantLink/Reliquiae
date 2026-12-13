@@ -1,0 +1,5 @@
+https://github.com/pq-code-package/mlkem-native
+v2.1.0, 4d69d6b0358e678e3a694ea1bb8404a41770f68e
+
+LICENSE and mlkem/ copied verbatim. The node builds the portable C single
+compilation unit for ML-KEM-768 only, with the randomized API disabled.
