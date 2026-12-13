@@ -61,6 +61,7 @@ void ModalOverlay::setupProgress(bool enable_wallet)
     body->setSpacing(20);
     QPushButton* close;
     body->addLayout(Reliquiae::sheetHeading(tr("Synchronizing with the network"), Reliquiae::Symbol::Clock, close));
+    close->setObjectName("dismissOverlay");
     connect(close, &QPushButton::clicked, this, &ModalOverlay::closeClicked);
     body->addWidget(Reliquiae::notice(enable_wallet ?
         tr("Balances and recent transactions may be incomplete until the wallet catches up.") :
@@ -88,6 +89,7 @@ void ModalOverlay::setupProgress(bool enable_wallet)
         value->setProperty("strong", true);
         value->setText(tr("Unknown"));
         value->setAccessibleName(text);
+        value->setAccessibleDescription(value->text());
         grid->addWidget(caption, row, 0);
         grid->addWidget(value, row, 1, Qt::AlignRight);
     };
@@ -127,6 +129,17 @@ bool ModalOverlay::eventFilter(QObject * obj, QEvent * ev) {
         }
     }
     return QWidget::eventFilter(obj, ev);
+}
+
+bool ModalOverlay::focusNextPrevChild(bool next)
+{
+    if (!m_progress || !layerIsVisible) return QWidget::focusNextPrevChild(next);
+    // The overlay shares a window with the wallet. Keep Tab inside its two
+    // controls instead of moving focus to the obscured payment form.
+    auto* close = ui->contentWidget->findChild<QPushButton*>("dismissOverlay");
+    auto* target = window()->focusWidget() == ui->closeButton ? close : ui->closeButton;
+    target->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+    return true;
 }
 
 //! Tracks parent widget changes
@@ -178,7 +191,12 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
 
     ui->newestBlockDate->setText(m_progress ? QLocale().toString(blockDate.toUTC(), "d MMM yyyy · HH:mm 'UTC'") : blockDate.toString());
     ui->percentageProgress->setText(QString::number(nVerificationProgress * 100, 'f', m_progress ? 1 : 2) + "%");
-    if (m_progress) m_progress->setValue(qRound(nVerificationProgress * 1000));
+    if (m_progress) {
+        m_progress->setValue(qRound(nVerificationProgress * 1000));
+        for (auto* value : {ui->newestBlockDate, ui->progressIncreasePerH, ui->expectedTimeLeft}) {
+            value->setAccessibleDescription(value->text());
+        }
+    }
     if (!bestHeaderDate.isValid()) return;
 
     // estimate the number of headers left based on nPowTargetSpacing
@@ -193,6 +211,7 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
         UpdateHeaderSyncLabel();
         if (!m_progress) ui->expectedTimeLeft->setText(tr("Unknown…"));
     }
+    if (m_progress) ui->numberOfBlocksLeft->setAccessibleDescription(ui->numberOfBlocksLeft->text());
 }
 
 void ModalOverlay::UpdateHeaderSyncLabel() {
@@ -200,6 +219,8 @@ void ModalOverlay::UpdateHeaderSyncLabel() {
     if (m_progress) {
         ui->numberOfBlocksLeft->setText(tr("Checking headers · %1").arg(QLocale().toString(bestHeaderHeight)));
         ui->expectedTimeLeft->setText(tr("Unknown"));
+        ui->expectedTimeLeft->setAccessibleDescription(ui->expectedTimeLeft->text());
+        ui->numberOfBlocksLeft->setAccessibleDescription(ui->numberOfBlocksLeft->text());
         return;
     }
     ui->numberOfBlocksLeft->setText(tr("Unknown. Syncing Headers (%1, %2%)…").arg(bestHeaderHeight).arg(QString::number(100.0 / (bestHeaderHeight + est_headers_left) * bestHeaderHeight, 'f', 1)));

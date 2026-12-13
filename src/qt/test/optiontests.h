@@ -26,6 +26,7 @@ private Q_SLOTS:
     void syncProgress();
     void startupPolicy();
     void settingsDialog();
+    void keyboardNavigation();
 
 private:
     interfaces::Node& m_node;

@@ -12,6 +12,7 @@
 #include <QFontDatabase>
 #include <QMenu>
 #include <QMimeData>
+#include <QShortcut>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -29,6 +30,9 @@ QRImageWidget::QRImageWidget(QWidget *parent):
     contextMenu = new QMenu(this);
     contextMenu->addAction(tr("&Save Image…"), this, &QRImageWidget::saveImage);
     contextMenu->addAction(tr("&Copy Image"), this, &QRImageWidget::copyImage);
+    auto* copy = new QShortcut(QKeySequence::Copy, this);
+    copy->setContext(Qt::WidgetShortcut);
+    connect(copy, &QShortcut::activated, this, &QRImageWidget::copyImage);
 }
 
 bool QRImageWidget::setQR(const QString& data, const QString& text)
@@ -63,8 +67,12 @@ bool QRImageWidget::setQR(const QString& data, const QString& text)
 
     if (text.isEmpty()) {
         // Keep the quiet zone and use an integer number of pixels per module.
-        const int scale = std::max(1, width() / qrImage.width());
-        setPixmap(QPixmap::fromImage(qrImage.scaled(qrImage.size() * scale)));
+        const auto dpr = devicePixelRatioF();
+        const int pixels = qRound(std::min(contentsRect().width(), contentsRect().height()) * dpr);
+        const int scale = std::max(1, pixels / qrImage.width());
+        auto pixmap = QPixmap::fromImage(qrImage.scaled(qrImage.size() * scale, Qt::IgnoreAspectRatio, Qt::FastTransformation));
+        pixmap.setDevicePixelRatio(dpr);
+        setPixmap(pixmap);
         return true;
     }
 

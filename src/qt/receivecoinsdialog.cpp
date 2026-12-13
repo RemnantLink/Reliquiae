@@ -84,6 +84,8 @@ ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWid
 void ReceiveCoinsDialog::setupHybridForm()
 {
     using namespace Reliquiae;
+    setFocusProxy(ui->reqLabel);
+    ui->reqLabel->setAccessibleName(tr("Receiving address label"));
     ui->label_2->setText(tr("&Label"));
     ui->label_2->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     ui->gridLayout->setColumnMinimumWidth(0, 146);
@@ -126,6 +128,10 @@ void ReceiveCoinsDialog::setupHybridForm()
     row->setContentsMargins(26, 10, 26, 10);
     ui->verticalLayout_2->insertLayout(0, row);
     auto* table = ui->recentRequestsView;
+    table->setAccessibleName(tr("Requested payments"));
+    table->setAccessibleDescription(tr("Press Enter to show the selected receiving address."));
+    table->setTabKeyNavigation(false);
+    table->installEventFilter(this);
     table->setAlternatingRowColors(false);
     table->setShowGrid(false);
     table->setTextElideMode(Qt::ElideMiddle);
@@ -293,6 +299,18 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
         assert(false);
     }
     clear();
+}
+
+bool ReceiveCoinsDialog::eventFilter(QObject* object, QEvent* event)
+{
+    if (object == ui->recentRequestsView && event->type() == QEvent::KeyPress) {
+        const auto key = static_cast<QKeyEvent*>(event)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            on_showRequestButton_clicked();
+            return true;
+        }
+    }
+    return QDialog::eventFilter(object, event);
 }
 
 void ReceiveCoinsDialog::on_recentRequestsView_doubleClicked(const QModelIndex &index)

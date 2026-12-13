@@ -46,6 +46,7 @@ Q_SIGNALS:
 protected:
     bool eventFilter(QObject * obj, QEvent * ev) override;
     bool event(QEvent* ev) override;
+    bool focusNextPrevChild(bool next) override;
 
 private:
     Ui::ModalOverlay *ui;

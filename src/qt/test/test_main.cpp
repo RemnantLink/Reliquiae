@@ -82,13 +82,24 @@ int main(int argc, char* argv[])
         setenv("QT_QPA_PLATFORM", "minimal", 0 /* overwrite */);
     #endif
 
+    // Font metrics are required for text and address layout tests.
+#ifdef Q_OS_MAC
+    if (qgetenv("QT_QPA_PLATFORM") == "minimal") qputenv("QT_QPA_PLATFORM", "minimal:enable_fonts");
+#endif
+
     // Don't remove this, it's needed to access
     // QApplication:: and QCoreApplication:: in the tests
     QTemporaryDir preferences;
     if (!preferences.isValid()) return EXIT_FAILURE;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, preferences.path());
+    QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     BitcoinApplication app;
+#ifdef Q_OS_MAC
+    // The minimal plugin has no Cocoa drawing context for native controls.
+    if (app.platformName() == "minimal") app.setStyle("Fusion");
+#endif
     app.setApplicationName("Elements-Qt-test");
     app.createNode(*init);
 

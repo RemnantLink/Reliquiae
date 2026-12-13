@@ -59,6 +59,7 @@ private:
     QAction* copyAmountAction;
     const PlatformStyle *platformStyle;
 
+    bool eventFilter(QObject* object, QEvent* event) override;
     void setupHybridForm();
     void updateHybridType();
     QLabel* typeHint{nullptr};

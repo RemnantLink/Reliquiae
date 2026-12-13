@@ -294,11 +294,22 @@ void BitcoinGUI::createReliquiaeStatus()
     m_status = new Reliquiae::Status(enableWallet);
     auto* layout = static_cast<QHBoxLayout*>(m_status->layout());
     layout->insertWidget(3, labelProxyIcon);
+    labelProxyIcon->setAccessibleName(tr("Network proxy"));
+    labelProxyIcon->setFocusPolicy(Qt::StrongFocus);
+    for (auto key : {Qt::Key_Space, Qt::Key_Enter, Qt::Key_Return}) {
+        auto* shortcut = new QShortcut(QKeySequence(key), labelProxyIcon);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, [this] { openOptionsDialogWithTab(OptionsDialog::TAB_NETWORK); });
+    }
+    setTabOrder(m_status->block, labelProxyIcon);
+    setTabOrder(labelProxyIcon, m_status->sync);
     progressBar->setMaximumWidth(110);
     progressBar->setTextVisible(false);
     layout->insertWidget(4, progressBar);
     if (enableWallet) {
         layout->insertWidget(3, unitDisplayControl);
+        setTabOrder(m_status->block, unitDisplayControl);
+        setTabOrder(unitDisplayControl, labelProxyIcon);
         m_status->encryption->hide();
         connect(m_status->encryption, &QToolButton::clicked, this, [this] {
             openOptionsDialogWithTab(OptionsDialog::TAB_WALLET);
@@ -804,7 +815,7 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     if (m_status) {
         m_wallet_selector_label_action->setVisible(false);
         m_wallet_selector_action->setVisible(true);
-        m_wallet_selector->setItemIcon(m_wallet_selector->count() - 1, m_network_style->getAppIcon());
+        m_wallet_selector->setItemIcon(m_wallet_selector->count() - 1, Reliquiae::brandIcon());
         updateWalletStatus();
     }
 }
@@ -1320,6 +1331,10 @@ void BitcoinGUI::message(const QString& title, QString message, unsigned int sty
 void BitcoinGUI::updateNavigationIcons()
 {
     if (Reliquiae::active()) {
+        if (m_wallet_selector && m_wallet_selector->count()) {
+            const auto brand = Reliquiae::brandIcon();
+            for (int i = 0; i < m_wallet_selector->count(); ++i) m_wallet_selector->setItemIcon(i, brand);
+        }
         overviewAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Overview));
         sendCoinsAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Send));
         receiveCoinsAction->setIcon(Reliquiae::icon(Reliquiae::Symbol::Receive));
@@ -1461,6 +1476,7 @@ void BitcoinGUI::setEncryptionStatus(int status)
                         locked ? tr("Wallet encrypted") : tr("Wallet unlocked"));
         const auto description = status == WalletModel::Unencrypted ? tr("Wallet is unencrypted") :
             locked ? tr("Wallet is encrypted and locked") : tr("Wallet is encrypted and unlocked");
+        button->setAccessibleName(button->text());
         button->setAccessibleDescription(description);
         button->setToolTip(description);
     }
@@ -1520,6 +1536,7 @@ void BitcoinGUI::updateProxyIcon()
     if (proxy_enabled) {
         if (!GUIUtil::HasPixmap(labelProxyIcon)) {
             QString ip_port_q = QString::fromStdString(ip_port);
+            if (m_status) labelProxyIcon->setAccessibleDescription(tr("Proxy enabled at %1. Open network settings.").arg(ip_port_q));
             labelProxyIcon->setThemedPixmap((":/icons/proxy"), STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
             labelProxyIcon->setToolTip(tr("Proxy is <b>enabled</b>: %1").arg(ip_port_q));
         } else {
@@ -1678,7 +1695,7 @@ void UnitDisplayStatusBarControl::mousePressEvent(QMouseEvent *event)
 
 void UnitDisplayStatusBarControl::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Space) {
+    if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return || event->key() == Qt::Key_Space) {
         onDisplayUnitsClicked(QPoint(0, 0));
         return;
     }
@@ -1726,6 +1743,7 @@ void UnitDisplayStatusBarControl::setOptionsModel(OptionsModel *_optionsModel)
 void UnitDisplayStatusBarControl::updateDisplayUnit(int newUnits)
 {
     setText(BitcoinUnits::longName(newUnits));
+    if (Reliquiae::active()) setAccessibleDescription(tr("Change display unit. Current unit is %1.").arg(text()));
 }
 
 /** Shows context menu with Display Unit options by the mouse coordinates */

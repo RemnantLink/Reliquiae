@@ -45,6 +45,8 @@ public:
     {
         using namespace Reliquiae;
         setObjectName("protectionPanel");
+        setAccessibleName(tr("Protection"));
+        setAccessibleDescription(tr("Spending and block signing policies, connection security and peer identities."));
         setProperty("card", true);
         auto* body = new QVBoxLayout(this);
         body->setSpacing(8);
@@ -55,6 +57,7 @@ public:
         heading->addWidget(label(tr("Protection"), "heading"), 1);
         auto* details = new QPushButton(tr("Details  ›"));
         details->setProperty("link", true);
+        details->setAccessibleName(tr("Protection details"));
         connect(details, &QPushButton::clicked, page, &OverviewPage::detailsRequested);
         heading->addWidget(details);
         body->addLayout(heading);
@@ -88,11 +91,12 @@ public:
         if (!stats || !stats->peers) {
             connections->setText(stats ? tr("No connections") : tr("Unknown"));
             identities->setText(stats ? tr("No peers") : tr("Unknown"));
-            return;
+        } else {
+            connections->setText(stats->pending ? tr("%1 PQ · %2 pending").arg(stats->pq).arg(stats->pending) :
+                                 stats->pq == stats->peers ? tr("X-Wing (post-quantum)") : tr("%1 of %2 PQ").arg(stats->pq).arg(stats->peers));
+            identities->setText(stats->pending == stats->peers ? tr("Pending") : tr("%1 of %2 verified").arg(stats->verified).arg(stats->peers));
         }
-        connections->setText(stats->pending ? tr("%1 PQ · %2 pending").arg(stats->pq).arg(stats->pending) :
-                             stats->pq == stats->peers ? tr("X-Wing (post-quantum)") : tr("%1 of %2 PQ").arg(stats->pq).arg(stats->peers));
-        identities->setText(stats->pending == stats->peers ? tr("Pending") : tr("%1 of %2 verified").arg(stats->verified).arg(stats->peers));
+        for (auto* value : {spends, blocks, connections, identities}) value->setAccessibleDescription(value->text());
     }
 };
 
@@ -332,6 +336,10 @@ void OverviewPage::setupOverview()
     ui->label_4->setProperty("heading", true);
     ui->verticalLayout->setSpacing(14);
     ui->label_5->setText(tr("Available balance"));
+    ui->labelBalance->setAccessibleName(ui->label_5->text());
+    ui->labelUnconfirmed->setAccessibleName(tr("Pending balance"));
+    ui->labelTotal->setAccessibleName(tr("Total balance"));
+    ui->labelImmature->setAccessibleName(tr("Immature balance"));
     ui->label_5->setProperty("muted", true);
     ui->labelBalanceText->hide();
     ui->labelPendingText->setText(tr("Pending"));
@@ -376,6 +384,15 @@ void OverviewPage::setupOverview()
     all->setProperty("link", true);
     ui->horizontalLayout_2->addWidget(all);
     connect(all, &QPushButton::clicked, this, &OverviewPage::historyRequested);
+    ui->listTransactions->setAccessibleName(tr("Recent transactions"));
+    ui->listTransactions->setAccessibleDescription(tr("Press Enter to locate the selected payment in transaction history."));
+    setTabOrder(privacyButton, send);
+    setTabOrder(send, receive);
+    auto* details = protection->findChild<QPushButton*>();
+    setTabOrder(receive, details);
+    setTabOrder(details, all);
+    setTabOrder(all, ui->listTransactions);
+    setFocusProxy(privacyButton);
     ui->listTransactions->setResizeMode(QListView::Adjust);
     ui->listTransactions->setMouseTracking(true);
     ui->listTransactions->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -462,6 +479,9 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
     ui->labelWatchImmature->setVisible(!walletModel->wallet().privateKeysDisabled() && showWatchOnlyImmature); // show watch-only immature balance
 
     if (protection) {
+        for (auto* value : {ui->labelBalance, ui->labelUnconfirmed, ui->labelImmature, ui->labelTotal}) {
+            value->setAccessibleDescription(m_privacy ? tr("Balance hidden") : value->text());
+        }
         if (m_privacy) {
             for (auto* value : {ui->labelBalance, ui->labelUnconfirmed, ui->labelImmature, ui->labelTotal,
                                 ui->labelWatchAvailable, ui->labelWatchPending, ui->labelWatchImmature, ui->labelWatchTotal}) {

@@ -6,6 +6,7 @@
 
 #include <qt/bitcoinaddressvalidator.h>
 #include <qt/guiconstants.h>
+#include <qt/reliquiaestyle.h>
 
 QValidatedLineEdit::QValidatedLineEdit(QWidget *parent) :
     QLineEdit(parent),
@@ -28,12 +29,12 @@ void QValidatedLineEdit::setValid(bool _valid)
         return;
     }
 
-    if(_valid)
-    {
+    if (Reliquiae::active()) {
+        Reliquiae::setInvalid(this, !_valid);
+        setAccessibleDescription(_valid ? QString() : tr("Invalid entry"));
+    } else if (_valid) {
         setStyleSheet("");
-    }
-    else
-    {
+    } else {
         setStyleSheet("QValidatedLineEdit { " STYLE_INVALID "}");
     }
     this->valid = _valid;

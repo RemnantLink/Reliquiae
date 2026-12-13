@@ -9,6 +9,10 @@
 #include <interfaces/node.h>
 #include <qt/askpassphrasedialog.h>
 #include <qt/bitcoinamountfield.h>
+#include <qt/networkstyle.h>
+#include <QAccessible>
+#include <QTabBar>
+#include <QStyleHints>
 #include <qt/clientmodel.h>
 #include <qt/coincontroldialog.h>
 #include <qt/optionsmodel.h>
@@ -360,6 +364,32 @@ void WalletTests::walletTests()
     TestGUI(m_node);
 }
 
+void WalletTests::otherNetworks()
+{
+    BasicTestingSetup test{CBaseChainParams::REGTEST};
+    m_node.setContext(&test.m_node);
+    const auto original = Params().NetworkIDString();
+    const auto name = qApp->applicationName();
+    const auto restore = qScopeGuard([&] {
+        SelectParams(original);
+        qApp->setApplicationName(name);
+    });
+    std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
+    for (const auto& chain : {CBaseChainParams::LIQUID1, std::string{"elementsregtest"}, CBaseChainParams::REGTEST}) {
+        SelectParams(chain);
+        QScopedPointer<const NetworkStyle> network(NetworkStyle::instantiate(chain));
+        qApp->setApplicationName(network->getAppName());
+        QCOMPARE(BitcoinUnits::shortName(BitcoinUnits::BTC), QString("LBTC"));
+        OverviewPage overview(style.get());
+        QVERIFY(!overview.findChild<QFrame*>("protectionPanel"));
+        SendCoinsDialog send(style.get());
+        QVERIFY(!send.findChild<QLabel*>("paymentTotal"));
+        RPCConsole console(m_node, style.get(), nullptr);
+        QCOMPARE(console.tabs().size(), size_t{4});
+        QVERIFY(!console.findChild<QWidget*>("tab_federation"));
+    }
+}
+
 void WalletTests::hybridWalletPages()
 {
     TestingSetup test{CBaseChainParams::PQTEST, "", {"-keypool=8"}};
@@ -391,14 +421,25 @@ void WalletTests::hybridWalletPages()
 
     // Exercise the same page gates as BitcoinApplication without using desktop settings.
     const auto name = qApp->applicationName();
-    const auto restore = qScopeGuard([&] { qApp->setApplicationName(name); });
+    const auto previous_style = qApp->styleSheet();
+    const auto focus = qApp->styleHints()->tabFocusBehavior();
+    const auto restore = qScopeGuard([&] {
+        qApp->setApplicationName(name);
+        qApp->setStyleSheet(previous_style);
+        qApp->styleHints()->setTabFocusBehavior(focus);
+    });
     qApp->setApplicationName("Reliquiae");
+    Reliquiae::applyAppearance();
     std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
     OptionsModel options;
     ClientModel client(m_node, &options);
     WalletModel model(std::move(adapter), client, style.get());
     OverviewPage overview(style.get());
     overview.setWalletModel(&model);
+    auto* panel = overview.findChild<QFrame*>("protectionPanel");
+    QVERIFY(panel);
+    QCOMPARE(panel->accessibleName(), QString("Protection"));
+    QVERIFY(!panel->accessibleDescription().isEmpty());
     QCOMPARE(overview.findChild<QLabel*>("transport")->text(), QString("Unknown"));
     overview.setClientModel(&client);
     QCOMPARE(overview.findChild<QLabel*>("spendPolicy")->text(), QString("Post-quantum hybrid"));
@@ -406,7 +447,13 @@ void WalletTests::hybridWalletPages()
     QCOMPARE(overview.findChild<QLabel*>("identities")->text(), QString("No peers"));
     auto* balance = overview.findChild<QLabel*>("labelBalance");
     QVERIFY(balance->text().contains("5.00000000"));
+    auto* accessible = QAccessible::queryAccessibleInterface(balance);
+    QVERIFY(accessible);
+    QCOMPARE(accessible->text(QAccessible::Name), QString("Available balance"));
+    QVERIFY(accessible->text(QAccessible::Description).contains("5.00000000 tRLQ"));
+    QCOMPARE(overview.findChild<QLabel*>("identities")->accessibleDescription(), QString("No peers"));
     overview.setPrivacy(true);
+    QCOMPARE(accessible->text(QAccessible::Description), QString("Balance hidden"));
     QVERIFY(!balance->text().contains("5.00000000"));
     overview.setPrivacy(false);
     QVERIFY(balance->text().contains("5.00000000"));
@@ -418,8 +465,15 @@ void WalletTests::hybridWalletPages()
     QCOMPARE(type->currentData().toInt(), int(OutputType::BECH32M));
     QCOMPARE(type->currentText(), QString("Hybrid (Schnorr + ML-DSA-65)"));
     QCOMPARE(type->toolTip(), QString("pqh · v3 · Bech32m"));
-    receive.findChild<QLineEdit*>("reqLabel")->setText("Lab transfer");
-    receive.findChild<QPushButton*>("receiveButton")->click();
+    receive.show();
+    QCoreApplication::processEvents();
+    auto* request = receive.findChild<QLineEdit*>("reqLabel");
+    request->setText("Lab transfer");
+    request->setFocus();
+    QTest::keyClick(request, Qt::Key_Tab);
+    auto* create = receive.findChild<QPushButton*>("receiveButton");
+    QCOMPARE(receive.focusWidget(), create);
+    QTest::keyClick(create, Qt::Key_Space);
     auto* dialog = receive.findChild<ReceiveRequestDialog*>();
     QVERIFY(dialog);
     auto* requests = model.getRecentRequestsTableModel();
@@ -434,13 +488,33 @@ void WalletTests::hybridWalletPages()
     QRImageWidget expected;
     expected.setFixedSize(164, 164);
     QVERIFY(expected.setQR(address));
-    QCOMPARE(dialog->findChild<QRImageWidget*>("qr_code")->exportImage(), expected.exportImage());
+    auto* qr = dialog->findChild<QRImageWidget*>("qr_code");
+    const auto image = qr->exportImage();
+    QCOMPARE(image, expected.exportImage());
+    QCOMPARE(image.devicePixelRatio(), qr->devicePixelRatioF());
+    QVERIFY(image.width() > 120 * qr->devicePixelRatioF());
+    QCOMPARE(qr->accessibleDescription(), address);
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const auto pixel = image.pixel(x, y);
+            QVERIFY(pixel == qRgb(0, 0, 0) || pixel == qRgb(255, 255, 255));
+        }
+    }
 #endif
     if (qApp->platformName() == "offscreen") {
         dialog->findChild<QPushButton*>("btnCopyAddress")->click();
         QCOMPARE(qApp->clipboard()->text(), address);
     }
-    dialog->reject();
+    QTest::keyClick(dialog, Qt::Key_Escape);
+    QTRY_COMPARE(receive.focusWidget(), create);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    auto* recent = receive.findChild<QTableView*>("recentRequestsView");
+    recent->selectRow(0);
+    QTest::keyClick(recent, Qt::Key_Return);
+    auto* reopened = receive.findChild<ReceiveRequestDialog*>();
+    QVERIFY(reopened && reopened->isVisible());
+    reopened->reject();
+    receive.hide();
 
     SendCoinsRecipient recipient(address, "Lab transfer", COIN, {});
     QList<SendAssetsRecipient> recipients{SendAssetsRecipient(recipient)};
@@ -507,6 +581,14 @@ void WalletTests::hybridWalletPages()
     SendCoinsDialog send(style.get());
     send.setModel(&model);
     send.pasteEntry(recipient);
+    send.show();
+    QCoreApplication::processEvents();
+    auto* pay = send.findChild<QLineEdit*>("payTo");
+    pay->setFocus();
+    QTest::keyClick(pay, Qt::Key_Tab);
+    QCOMPARE(send.focusWidget(), send.findChild<QToolButton*>("addressBookButton"));
+    QTest::keyClick(send.focusWidget(), Qt::Key_Tab);
+    QCOMPARE(send.focusWidget(), send.findChild<QToolButton*>("pasteButton"));
     control.Select(tx.getWtx()->vin[0].prevout);
     CoinControlDialog::updateLabels(control, &model, &send);
     QVERIFY(send.findChild<QLabel*>("labelCoinControlBytes")->text().endsWith("1596"));
@@ -530,11 +612,26 @@ void WalletTests::hybridWalletPages()
         for (auto* button : review->findChildren<QPushButton*>()) {
             if (button->property("primary").toBool() && button->isEnabled()) reviewed = false;
         }
-        review->reject();
+        QTest::keyClick(review, Qt::Key_Return);
+        if (review->isVisible()) {
+            reviewed = false;
+            review->reject();
+        }
     });
     send.findChild<QPushButton*>("sendButton")->click();
     QVERIFY(reviewed);
     QCOMPARE(model.getTransactionTableModel()->rowCount({}), 1);
+
+    // A validation error is visible text, separate from the payment message.
+    send.clear();
+    auto* invalid = qobject_cast<SendCoinsEntry*>(send.findChild<QVBoxLayout*>("entries")->itemAt(0)->widget());
+    QVERIFY(invalid);
+    QVERIFY(!invalid->validate(m_node));
+    auto* error = invalid->findChild<QLabel*>("errorMessage");
+    QVERIFY(error && !error->isHidden() && !error->text().isEmpty());
+    QVERIFY(invalid->getValue().message.isEmpty());
+    invalid->setAddress(address);
+    QVERIFY(error->isHidden());
 
     // Clearing or removing the first recipient must leave Add recipient usable.
     send.addEntry();
@@ -604,6 +701,34 @@ void WalletTests::hybridWalletPages()
     QCOMPARE(tabs->currentWidget()->objectName(), QString("tab_federation"));
     auto* members = console.findChild<QTableView*>("memberTable");
     QVERIFY(members);
+    auto* peers = console.findChild<QTableView*>("peerWidget");
+    QCOMPARE(peers->accessibleName(), QString("Connected peers"));
+    QVERIFY(!peers->accessibleDescription().isEmpty());
+    const auto tables = tabs->currentWidget()->findChildren<QTableView*>();
+    QCOMPARE(tables.size(), 3);
+    for (auto* view : tables) {
+        QVERIFY(!view->accessibleName().isEmpty());
+        QVERIFY(!view->accessibleDescription().isEmpty());
+        QVERIFY(!view->tabKeyNavigation());
+    }
+    console.resize(1024, 700);
+    console.show();
+    QCoreApplication::processEvents();
+    members->setFocus();
+    QTest::keyClick(members, Qt::Key_Tab);
+    QCOMPARE(console.focusWidget()->accessibleName(), QString("Latest ten blocks"));
+    QTest::keyClick(console.focusWidget(), Qt::Key_Tab);
+    QCOMPARE(console.focusWidget()->accessibleName(), QString("Previous ten blocks"));
+    console.setTabFocus(RPCConsole::TabTypes::PEERS);
+    QCOMPARE(console.focusWidget(), peers);
+    auto* bar = tabs->tabBar();
+    bar->setFocus();
+    bar->setCurrentIndex(0);
+    for (int i = 1; i < tabs->count(); ++i) {
+        QTest::keyClick(bar, Qt::Key_Right);
+        QCOMPARE(tabs->currentIndex(), i);
+        QCOMPARE(console.focusWidget(), bar);
+    }
     QCOMPARE(members->model()->rowCount(), 4);
     for (int i = 0; i < 4; ++i) QCOMPARE(members->model()->index(i, 1).data().toString(), QString("Unknown"));
     QVERIFY(!console.findChild<QToolButton*>("clearButton")->shortcut().isEmpty());

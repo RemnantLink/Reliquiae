@@ -222,6 +222,10 @@ void Intro::setupWelcome()
     next->setProperty("primary", true);
     next->setEnabled(false);
     body->addWidget(ui->buttonBox);
+    setTabOrder(ui->dataDirCustom, ui->dataDirectory);
+    setTabOrder(ui->dataDirectory, ui->ellipsisButton);
+    setTabOrder(ui->ellipsisButton, ui->prune);
+    setTabOrder(ui->prune, ui->pruneGB);
 }
 
 Intro::~Intro()

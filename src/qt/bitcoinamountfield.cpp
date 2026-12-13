@@ -8,6 +8,7 @@
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
 #include <qt/qvaluecombobox.h>
+#include <qt/reliquiaestyle.h>
 
 #include <assetsdir.h>
 #include <chainparams.h>
@@ -295,6 +296,10 @@ BitcoinAmountField::BitcoinAmountField(std::set<CAsset> allowed_assets, QWidget 
     QHBoxLayout *layout = new QHBoxLayout(this);
     layout->addWidget(amount);
     unit = new QComboBox(this);
+    if (Reliquiae::active()) {
+        amount->setAccessibleName(tr("Amount"));
+        unit->setAccessibleName(tr("Amount unit or asset"));
+    }
     m_allowed_assets = allowed_assets;
     for (const auto& asset : allowed_assets) {
         addAssetChoice(asset);
@@ -343,6 +348,11 @@ bool BitcoinAmountField::validate()
 
 void BitcoinAmountField::setValid(bool valid)
 {
+    if (Reliquiae::active()) {
+        Reliquiae::setInvalid(amount, !valid);
+        amount->setAccessibleDescription(valid ? QString() : tr("Invalid amount"));
+        return;
+    }
     if (valid)
         amount->setStyleSheet("");
     else

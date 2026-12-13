@@ -486,8 +486,13 @@ RPCConsole::RPCConsole(interfaces::Node& node, const PlatformStyle *_platformSty
     if (Reliquiae::active()) {
         ui->label_alerts->setStyleSheet({});
         ui->tabWidget->setDocumentMode(true);
-        ui->tabWidget->tabBar()->setExpanding(false);
-        ui->tabWidget->tabBar()->setDrawBase(false);
+        Reliquiae::setupTabs(ui->tabWidget);
+        ui->tabWidget->tabBar()->setAccessibleName(tr("Node pages"));
+        ui->peerWidget->setAccessibleDescription(tr("Select a peer to inspect transport, post-quantum protection and verified identity."));
+        ui->peerWidget->setTabKeyNavigation(false);
+        ui->lineEdit->setAccessibleName(tr("RPC command"));
+        ui->messagesWidget->setAccessibleName(tr("Console output"));
+        ui->trafficGraph->setAccessibleDescription(tr("Received data uses a solid line. Sent data uses a dashed line."));
         Reliquiae::trackLayout(ui->tabWidget);
     }
     QSettings settings;
@@ -1195,7 +1200,7 @@ void RPCConsole::startExecutor()
 
 void RPCConsole::on_tabWidget_currentChanged(int index)
 {
-    if (ui->tabWidget->widget(index) == ui->tab_console) {
+    if (ui->tabWidget->widget(index) == ui->tab_console && (!m_federation || !ui->tabWidget->tabBar()->hasFocus())) {
         ui->lineEdit->setFocus();
     }
 }
@@ -1429,7 +1434,14 @@ void RPCConsole::showOrHideBanTableIfRequired()
 void RPCConsole::setTabFocus(enum TabTypes tabType)
 {
     ui->tabWidget->setCurrentIndex(int(tabType));
-    if (tabType == TabTypes::FEDERATION && m_federation) m_federation->focusBlocks();
+    if (!m_federation) return;
+    switch (tabType) {
+    case TabTypes::INFO: ui->tabWidget->tabBar()->setFocus(); break;
+    case TabTypes::CONSOLE: ui->lineEdit->setFocus(); break;
+    case TabTypes::GRAPH: ui->tab_nettraffic->setFocus(); break;
+    case TabTypes::PEERS: ui->peerWidget->setFocus(); break;
+    case TabTypes::FEDERATION: m_federation->focusBlocks(); break;
+    }
 }
 
 std::vector<RPCConsole::TabTypes> RPCConsole::tabs() const

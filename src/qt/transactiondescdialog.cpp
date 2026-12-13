@@ -64,6 +64,7 @@ void TransactionDescDialog::setupDetails(const QModelIndex& idx)
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         value->setAccessibleName(caption);
+        value->setAccessibleDescription(text);
         line->addWidget(value, 1);
         layout->addLayout(line);
         return value;
@@ -129,6 +130,9 @@ void TransactionDescDialog::setupDetails(const QModelIndex& idx)
         height->setText(facts.height >= 0 ? QLocale().toString(facts.height) : missing);
         signers->setText(facts.bitmap ? tr("3 of 4 · slots %1").arg(signerSlots(facts.bitmap)) : missing);
         pair->setText(facts.bitmap ? tr("Schnorr + ML-DSA-65 · both verified") : missing);
+        for (auto* value : {confirmations, type, witness, fee, height, signers, pair}) {
+            value->setAccessibleDescription(value->text());
+        }
     };
     connect(idx.model(), &QAbstractItemModel::dataChanged, this, refresh);
     connect(idx.model(), &QAbstractItemModel::rowsRemoved, this, refresh);

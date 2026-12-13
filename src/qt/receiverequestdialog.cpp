@@ -62,9 +62,12 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
         auto* body = paymentSheet(this, tr("Receiving address"), true);
         auto* row = new QHBoxLayout;
         row->setSpacing(24);
-        ui->qr_code->setFixedSize(164, 164);
+        ui->qr_code->setFixedSize(170, 170);
+        ui->qr_code->setContentsMargins(3, 3, 3, 3);
         ui->qr_code->setAlignment(Qt::AlignCenter);
         ui->qr_code->setAccessibleName(tr("Receiving address QR code"));
+        ui->qr_code->setAccessibleDescription(info.address);
+        ui->qr_code->setFocusPolicy(Qt::StrongFocus);
         ui->qr_code->show();
         row->addWidget(ui->qr_code);
         auto* details = new QVBoxLayout;
@@ -112,6 +115,7 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
 #endif
 
     ui->address_content->setText(info.address);
+    if (pqtest) ui->address_content->setAccessibleDescription(info.address);
 
     if (!info.amount) {
         ui->amount_tag->hide();

@@ -17,6 +17,7 @@
 #include <test/util/setup_common.h>
 #include <util/system.h>
 
+#include <QAccessible>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -26,6 +27,8 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSpinBox>
+#include <QStyleHints>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QSettings>
@@ -57,7 +60,7 @@ void OptionTests::displayUnits()
     const auto original = Params().NetworkIDString();
     const auto restore = qScopeGuard([&] { SelectParams(original); });
     for (const auto& chain : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::SIGNET,
-                              CBaseChainParams::REGTEST, CBaseChainParams::LIQUID1, CBaseChainParams::LIQUID1TEST,
+                              CBaseChainParams::REGTEST, std::string{"elementsregtest"}, CBaseChainParams::LIQUID1, CBaseChainParams::LIQUID1TEST,
                               CBaseChainParams::LIQUIDTESTNET,
                               std::string{"reliquiae-pqtest-extra"}, CBaseChainParams::PQTEST}) {
         SelectParams(chain);
@@ -124,6 +127,21 @@ void OptionTests::networkStatus()
     QCOMPARE(node.connections->text(), QString("1 connection"));
     node.setConnections(0, false);
     QCOMPARE(node.connections->text(), QString("Network disabled"));
+    QCOMPARE(node.connections->accessibleName(), node.connections->text());
+    QCOMPARE(node.block->accessibleName(), node.block->text());
+    QCOMPARE(node.sync->accessibleName(), node.sync->text());
+    for (auto* item : node.findChildren<QToolButton*>()) {
+        auto* accessible = QAccessible::queryAccessibleInterface(item);
+        QVERIFY(accessible);
+        QVERIFY(!accessible->text(QAccessible::Name).isEmpty());
+        QVERIFY(!accessible->text(QAccessible::Description).isEmpty());
+        QVERIFY(item->focusPolicy() & Qt::TabFocus);
+    }
+    QScopedPointer<QWidget> header(Reliquiae::header(false));
+    auto* mark = header->findChild<QLabel*>("brandMark");
+    QCOMPARE(GUIUtil::GetImage(mark).size(), mark->size() * mark->devicePixelRatioF());
+    auto* flask = header->findChild<QLabel*>("testFlask");
+    QCOMPARE(GUIUtil::GetImage(flask).width(), qRound(16 * flask->devicePixelRatioF()));
 }
 
 void OptionTests::peerSessions()
@@ -178,6 +196,7 @@ struct PqPreferences {
     const std::string chain{Params().NetworkIDString()};
     const QString application{qApp->applicationName()};
     const QString style{qApp->styleSheet()};
+    const Qt::TabFocusBehavior focus{qApp->styleHints()->tabFocusBehavior()};
     util::Settings saved;
 
     PqPreferences()
@@ -196,6 +215,7 @@ struct PqPreferences {
         QSettings().clear();
         qApp->setApplicationName(application);
         qApp->setStyleSheet(style);
+        qApp->styleHints()->setTabFocusBehavior(focus);
         gArgs.LockSettings([&](util::Settings& settings) { settings = saved; });
         SelectParams(chain);
     }
@@ -246,6 +266,7 @@ void OptionTests::syncProgress()
     parent.resize(1024, 600);
     ModalOverlay overlay(true, &parent);
     parent.show();
+    QCoreApplication::processEvents();
     const auto now = QDateTime::currentDateTime();
     overlay.setKnownBestHeight(100, now);
     overlay.tipUpdate(75, now.addSecs(-60), 0.75);
@@ -255,7 +276,12 @@ void OptionTests::syncProgress()
     QCOMPARE(overlay.findChild<QProgressBar*>()->value(), 750);
     auto* eta = overlay.findChild<QLabel*>("expectedTimeLeft");
     QCOMPARE(eta->text(), QString("Unknown"));
-    overlay.findChild<QPushButton*>("closeButton")->click();
+    auto* hide = overlay.findChild<QPushButton*>("closeButton");
+    QTest::keyClick(hide, Qt::Key_Tab);
+    QCOMPARE(parent.focusWidget(), overlay.findChild<QPushButton*>("dismissOverlay"));
+    QTest::keyClick(parent.focusWidget(), Qt::Key_Backtab);
+    QCOMPARE(parent.focusWidget(), hide);
+    QTest::keyClick(hide, Qt::Key_Space);
     QVERIFY(!overlay.isLayerVisible());
     QTest::qWait(1050);
     overlay.tipUpdate(76, now, 0.76);
@@ -356,4 +382,56 @@ void OptionTests::settingsDialog()
     QVERIFY(gArgs.GetBoolArg("-pqrequireauth", false));
     QVERIFY(restarted.getCoinControlFeatures());
     QVERIFY(!restarted.isRestartRequired());
+}
+
+void OptionTests::keyboardNavigation()
+{
+    PqPreferences preferences;
+    Reliquiae::applyAppearance();
+    OptionsModel model;
+    model.setNode(m_node);
+    OptionsDialog options(nullptr, true, true);
+    options.setModel(&model);
+    auto* bar = options.findChild<QTabWidget*>()->tabBar();
+    options.show();
+    for (int pixels : {15, 23, 30}) {
+        auto font = bar->font();
+        font.setPixelSize(pixels);
+        bar->setFont(font);
+        options.resize(630, 572);
+        QCoreApplication::processEvents();
+        QVERIFY(bar->font().weight() >= QFont::DemiBold);
+        QCOMPARE(bar->font().pixelSize(), pixels);
+        QCOMPARE(bar->elideMode(), Qt::ElideNone);
+        QVERIFY(bar->usesScrollButtons());
+        bar->setFocus();
+        bar->setCurrentIndex(0);
+        for (int i = 0; i < bar->count(); ++i) {
+            if (i) QTest::keyClick(bar, Qt::Key_Right);
+            QCOMPARE(bar->currentIndex(), i);
+            const auto text = bar->tabText(i);
+            const auto size = bar->fontMetrics().size(Qt::TextShowMnemonic, text);
+            QVERIFY2(bar->tabRect(i).width() >= size.width() + 32, qPrintable(text));
+            QVERIFY(bar->tabRect(i).height() >= size.height());
+        }
+    }
+
+    options.setCurrentTab(OptionsDialog::TAB_NETWORK);
+    auto* incoming = options.findChild<QCheckBox*>("allowIncoming");
+    auto* require = options.findChild<QCheckBox*>("requirePeerAuth");
+    incoming->setFocus();
+    QTest::keyClick(incoming, Qt::Key_Tab);
+    QCOMPARE(options.focusWidget(), require);
+    QTest::keyClick(require, Qt::Key_Tab);
+    QCOMPARE(options.focusWidget(), options.findChild<QCheckBox*>("connectSocks"));
+    options.setCurrentTab(OptionsDialog::TAB_DISPLAY);
+    auto* unit = options.findChild<QComboBox*>("unit");
+    unit->setFocus();
+    QTest::keyClick(unit, Qt::Key_Tab);
+    QCOMPARE(options.focusWidget(), options.findChild<QComboBox*>("appearance"));
+    QTest::keyClick(options.focusWidget(), Qt::Key_Tab);
+    QCOMPARE(options.focusWidget(), options.findChild<QComboBox*>("addressFont"));
+    QTest::keyClick(options.focusWidget(), Qt::Key_Escape);
+    QVERIFY(!options.isVisible());
+    QCOMPARE(options.result(), int(QDialog::Rejected));
 }

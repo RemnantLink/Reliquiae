@@ -9,6 +9,11 @@
 
 static MacDockIconHandler *s_instance = nullptr;
 
+bool IncreaseContrast()
+{
+    return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldIncreaseContrast];
+}
+
 bool dockClickHandler(id self, SEL _cmd, ...) {
     Q_UNUSED(self)
     Q_UNUSED(_cmd)

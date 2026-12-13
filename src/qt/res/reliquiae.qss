@@ -16,9 +16,12 @@ QLabel#pageHeading { font-size: 28px; font-weight: 600; }
 QLabel[heading=true] { font-size: 18px; font-weight: 600; }
 QToolBar { spacing: 12px; padding: 0; }
 QToolBar[compact=true] { spacing: 5px; }
+/* QTabBar measures labels with its own font before styling each tab. */
+QTabBar { font-weight: 600; }
+QToolBar QToolButton { font-size: 15px; font-weight: 600; }
 QToolBar QToolButton, RPCConsole QTabBar::tab {
     background: @surface; color: @muted; border-radius: 0; padding: 3px 16px 0;
-    border: 0; border-bottom: 3px solid transparent; font-size: 15px; font-weight: 600;
+    border: 0; border-bottom: 3px solid transparent;
 }
 QToolBar[compact=true] QToolButton { padding: 3px 12px 0; }
 RPCConsole QTabWidget { background: @surface; }
@@ -58,12 +61,11 @@ QPushButton, QComboBox, QLineEdit, QAbstractSpinBox {
     padding: 0 7px; min-height: 34px;
 }
 QAbstractSpinBox QLineEdit, QComboBox QLineEdit { border: none; min-height: 0; padding: 0; }
-QPushButton, QComboBox { border-color: @edge; }
 QComboBox { padding-right: 22px; }
 QComboBox::drop-down { border: none; width: 24px; }
 QComboBox::down-arrow { image: url(:/icons/down); width: 10px; height: 6px; }
 QScrollBar { background: @subtle; border: 0; }
-QScrollBar::handle { background: @edge; border-radius: 4px; min-height: 20px; min-width: 20px; }
+QScrollBar::handle { background: @field; border-radius: 4px; min-height: 20px; min-width: 20px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar:vertical { width: 9px; }
 QScrollBar:horizontal { height: 9px; }
@@ -124,7 +126,7 @@ OverviewPage #scrollAreaWidgetContents QLabel#labelBalance { font-size: 36px; fo
 OverviewPage[widePage=true] #scrollAreaWidgetContents QLabel#labelBalance { font-size: 44px; }
 OverviewPage #scrollAreaWidgetContents QLabel#labelTotal { font-weight: 600; }
 SendCoinsDialog QScrollArea#scrollArea { background: @surface; border: 1px solid @line; border-radius: 13px; padding: 4px; }
-SendCoinsEntry QToolButton { font-size: 14px; border-radius: 7px; border: 1px solid @edge; padding: 5px; min-height: 24px; }
+SendCoinsEntry QToolButton { font-size: 14px; border-radius: 7px; border: 1px solid @field; padding: 5px; min-height: 24px; }
 SendCoinsEntry QToolButton:focus { border-color: @focus; }
 SendCoinsEntry QLineEdit#payTo { font-size: 14px; }
 SendCoinsEntry QAbstractSpinBox::up-button, SendCoinsEntry QAbstractSpinBox::down-button { width: 0; }
@@ -179,7 +181,10 @@ QFrame[warning=true] QLabel, QFrame[information=true] QLabel { font-size: 14px; 
 QFrame#prunePanel { background: @subtle; border: 1px solid @line; }
 QLabel#capsLabel, QLabel#statusLabel, QLabel#pruneWarning, QLabel#errorMessage { color: @attention; }
 #paymentSheet QCheckBox, #paymentSheet QRadioButton { font-size: 14px; spacing: 9px; }
-#paymentSheet QCheckBox:focus, #paymentSheet QRadioButton:focus { color: @accent; text-decoration: underline; }
+QCheckBox:focus, QRadioButton:focus { color: @accent; text-decoration: underline; background: @tint; }
+QValidatedLineEdit[invalid=true], QAbstractSpinBox[invalid=true] {
+    border: 2px dashed @attention; background: @sand; color: @ink;
+}
 #paymentSheet QLineEdit, #paymentSheet QComboBox, #paymentSheet QSpinBox { min-height: 38px; padding-left: 12px; }
 #paymentSheet QSpinBox QLineEdit { min-height: 0; padding: 0; }
 #paymentSheet QComboBox { border-color: @field; }
@@ -188,11 +193,22 @@ QLabel#capsLabel, QLabel#statusLabel, QLabel#pruneWarning, QLabel#errorMessage {
 #paymentSheet QTabWidget::tab-bar { left: 0; }
 #paymentSheet QTabBar::tab {
     background: @surface; color: @muted; padding: 3px 16px 0; min-height: 38px;
-    font-weight: 600; border-bottom: 3px solid transparent;
+    border-bottom: 3px solid transparent;
 }
 #paymentSheet QTabBar::tab:selected { color: @accent; border-bottom-color: @accent; }
 #paymentSheet QTabBar::tab:hover { background: @subtle; }
-#paymentSheet QTabBar::tab:focus { background: @tint; }
+QTabBar::tab:selected:focus, #paymentSheet QTabBar::tab:selected:focus,
+RPCConsole QTabBar::tab:selected:focus { background: @tint; border-bottom-color: @focus; }
+QTableView:focus, QListView:focus, QTextEdit:focus, QToolButton:focus,
+QTableView#recentRequestsView:focus, QTableView#peerWidget:focus, QTableView#transactionView:focus,
+QTableView[ledger=true]:focus, QListView#listTransactions:focus, RPCConsole #messagesWidget:focus {
+    border: 3px solid @focus;
+}
+QLabel:focus { color: @accent; text-decoration: underline; }
+QRImageWidget:focus { padding: 0; border: 2px solid @focus; }
+SendCoinsEntry QComboBox:focus { border: 2px solid @focus; }
+QPushButton[primary=true]:enabled:focus, QPushButton#sendButton:enabled:focus,
+QPushButton#receiveButton:enabled:focus { border: 3px solid @focus; color: @accent; background: @tint; }
 #paymentSheet QScrollArea, #paymentSheet QWidget#optionFields { background: @surface; }
 #paymentSheet QPushButton[link=true] { min-height: 24px; }
 #paymentSheet QPushButton[primary=true]:disabled { background: @tint; color: @accent; border-color: @tint; }
@@ -206,5 +222,5 @@ QLabel#capsLabel, QLabel#statusLabel, QLabel#pruneWarning, QLabel#errorMessage {
 #contentWidget QPushButton#closeButton { min-height: 38px; }
 #paymentSheet QRadioButton::indicator { width: 15px; height: 15px; border-radius: 8px; border: 1px solid @field; background: @surface; }
 #paymentSheet QRadioButton::indicator:checked { width: 9px; height: 9px; border: 4px solid @accent; }
-#paymentSheet QCheckBox::indicator:checked { width: 15px; height: 15px; border-radius: 3px; border: 1px solid @accent; background: @accent; image: url(:/icons/transaction_confirmed); }
+QCheckBox::indicator:checked { width: 15px; height: 15px; border-radius: 3px; border: 1px solid @accent; background: @primary; image: url(:/icons/transaction_confirmed); }
 #paymentSheet QLineEdit#dataDirectory { font-family: "Roboto Mono"; font-size: 14px; }

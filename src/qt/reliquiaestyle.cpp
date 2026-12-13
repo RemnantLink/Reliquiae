@@ -15,6 +15,7 @@
 #include <QDialog>
 #include <QFile>
 #include <QFontDatabase>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -24,11 +25,16 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QStyle>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#ifdef Q_OS_MAC
+bool IncreaseContrast();
+#endif
 
 namespace Reliquiae {
 namespace {
@@ -36,7 +42,7 @@ struct Colors {
     QString canvas, surface, subtle, line, edge, field, ink, muted, accent, tint,
             primary, on_primary, success, mint, attention, sand, focus, veil;
 };
-const Colors LIGHT{"#f4f5f9", "#ffffff", "#f7f8fb", "#dfe2eb", "#c9cdd9", "#878ea2", "#1c2033",
+const Colors LIGHT{"#f4f5f9", "#ffffff", "#f7f8fb", "#dfe2eb", "#c9cdd9", "#747c92", "#1c2033",
                    "#5e667c", "#5940c9", "#efecff", "#6045d6", "#ffffff", "#107458", "#e2f5ee",
                    "#925500", "#fff4db", "#6347eb", "rgba(26,29,53,71)"};
 const Colors DARK{"#12141d", "#1c1f2c", "#232735", "#343848", "#464c60", "#747e96", "#f2f3fc",
@@ -98,6 +104,18 @@ public:
 
     bool eventFilter(QObject* obj, QEvent* e) override
     {
+        // Return activates focused toolbar and page actions. Let modal dialogs
+        // handle their own default button (especially Cancel during review).
+        if (e->type() == QEvent::KeyPress) {
+            auto* key = static_cast<QKeyEvent*>(e);
+            auto* button = qobject_cast<QAbstractButton*>(obj);
+            if (button && button->hasFocus() && !qobject_cast<QDialog*>(button->window()) &&
+                (qobject_cast<QToolButton*>(button) || qobject_cast<QPushButton*>(button)) &&
+                (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
+                if (!key->isAutoRepeat()) button->click();
+                return true;
+            }
+        }
         if (e->type() == QEvent::Polish) {
             auto* widget = qobject_cast<QWidget*>(obj);
             if (widget && needsPalette(widget)) widget->setPalette(paletteFor(*colors));
@@ -297,16 +315,22 @@ QPixmap draw(Symbol symbol, const QColor& color)
 }
 } // namespace
 
-static void updateBrand(QWidget* bar)
+QIcon brandIcon()
 {
     QPixmap logo(":/icons/reliquiae");
     QPainter painter(&logo);
     painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
     painter.fillRect(logo.rect(), colors->accent);
     painter.end();
-    bar->findChild<QLabel*>("brandMark")->setPixmap(logo);
+    return QIcon(logo);
+}
+
+static void updateBrand(QWidget* bar)
+{
+    auto* mark = bar->findChild<QLabel*>("brandMark");
+    mark->setPixmap(brandIcon().pixmap(mark->size()));
     auto* flask = bar->findChild<QLabel*>("testFlask");
-    flask->setPixmap(draw(Symbol::Flask, colors->accent).scaled(16, 16, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    flask->setPixmap(icon(Symbol::Flask, colors->accent).pixmap(16));
 }
 
 QColor line() { return colors->line; }
@@ -366,11 +390,27 @@ void install()
 static const Colors* theme(QString choice)
 {
     const bool dark = choice == "dark" || (choice == "system" && qApp->palette().window().color().lightness() < 128);
-    return dark ? &DARK : &LIGHT;
+    const auto* palette = dark ? &DARK : &LIGHT;
+#ifdef Q_OS_MAC
+    if (qApp->platformName() == "cocoa" && IncreaseContrast()) {
+        // Preserve the chosen theme and strengthen secondary text, controls
+        // and separators when macOS Increase Contrast is enabled.
+        static Colors contrast;
+        contrast = *palette;
+        contrast.muted = contrast.ink;
+        contrast.field = contrast.ink;
+        contrast.line = contrast.edge = palette->muted;
+        return &contrast;
+    }
+#endif
+    return palette;
 }
 
 void applyAppearance()
 {
+    // Cocoa can otherwise skip buttons and checkboxes when tabbing. Keep
+    // this local to the pqtest application, without changing OS settings.
+    qApp->styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
     colors = theme(QSettings().value("appearance", "system").toString());
     qApp->setStyleSheet(sheet(*colors));
     const auto palette = paletteFor(*colors);
@@ -383,6 +423,23 @@ void applyAppearance()
 Metrics metrics(const QSize& size)
 {
     return size.width() <= 1150 || size.height() <= 760 ? Metrics{28, 20, 15, 36, 55, 40} : Metrics{49, 26, 20, 40, 63, 44};
+}
+
+void setInvalid(QWidget* field, bool invalid)
+{
+    if (field->property("invalid").toBool() == invalid) return;
+    field->setProperty("invalid", invalid);
+    repolish(field);
+}
+
+void setupTabs(QTabWidget* tabs)
+{
+    auto* bar = tabs->tabBar();
+    bar->setExpanding(false);
+    bar->setDrawBase(false);
+    bar->setElideMode(Qt::ElideNone);
+    bar->setUsesScrollButtons(true);
+    bar->setFocusPolicy(Qt::StrongFocus);
 }
 
 void trackLayout(QWidget* widget)
@@ -480,6 +537,11 @@ QVBoxLayout* dialogSheet(QDialog* dialog, const QString& heading, Symbol symbol,
         // Intro precedes network selection from the config file. Scope the
         // early stylesheet to this window in case the final chain changes.
         if (!active()) {
+            const auto previous = qApp->styleHints()->tabFocusBehavior();
+            qApp->styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
+            QObject::connect(dialog, &QObject::destroyed, qApp, [previous] {
+                qApp->styleHints()->setTabFocusBehavior(previous);
+            });
             // QSettings uses the organization domain on Apple platforms.
 #ifdef Q_OS_MAC
             const auto org = qApp->organizationDomain();
@@ -519,6 +581,11 @@ QVBoxLayout* dialogSheet(QDialog* dialog, const QString& heading, Symbol symbol,
 
     if (dialog->parentWidget()) {
         auto* window = dialog->parentWidget()->window();
+        if (auto* opener = window->focusWidget()) {
+            QObject::connect(dialog, &QDialog::finished, opener, [opener] {
+                if (opener->isVisible() && opener->isEnabled()) opener->setFocus();
+            });
+        }
         auto* scrim = new QFrame(window);
         scrim->setObjectName("bgWidget");
         auto bounds = window->rect();
@@ -548,6 +615,7 @@ QFrame* addressBox(QLabel* address, const QString& caption)
     address->setFont(font);
     address->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
     address->setAccessibleName(caption);
+    address->setAccessibleDescription(address->text());
     address->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     address->setMinimumHeight(std::max(20, address->fontMetrics().height()));
     layout->addWidget(address);
@@ -572,7 +640,7 @@ QWidget* header(bool node, QMenuBar* menu)
     row->setSpacing(7);
     auto* mark = new QLabel;
     mark->setFixedSize(31, 31);
-    mark->setScaledContents(true);
+    mark->setAlignment(Qt::AlignCenter);
     mark->setObjectName("brandMark");
     row->addWidget(mark);
     auto* brand = new QLabel(node ? QObject::tr("Reliquiae Node") : "Reliquiae");
@@ -597,6 +665,8 @@ QWidget* header(bool node, QMenuBar* menu)
 Status::Status(bool wallet)
 {
     setObjectName("networkStatus");
+    setAccessibleName(tr("Network status"));
+    setAccessibleDescription(tr("Network, block height, synchronization and connections"));
     auto* row = new QHBoxLayout(this);
     row->setSpacing(13);
     auto add = [row](const QString& name, const QString& text, bool divider) {
@@ -621,7 +691,17 @@ Status::Status(bool wallet)
     sync = add("syncing", tr("Syncing"), false);
     connections = add("connections", {}, true);
     encryption = add("encryption", {}, false);
+    network->setAccessibleName(network->text());
+    network->setAccessibleDescription(tr("Open test network information"));
+    block->setAccessibleDescription(tr("Current block height. Open node information."));
+    connections->setAccessibleDescription(tr("Open network controls and peer information"));
+    encryption->setAccessibleName(tr("Wallet encryption"));
+    encryption->setAccessibleDescription(tr("Open wallet settings"));
     encryption->setVisible(wallet);
+    block->setAccessibleName(tr("Block height unknown"));
+    sync->setAccessibleName(sync->text());
+    sync->setAccessibleDescription(tr("Show synchronization progress"));
+    connections->setAccessibleName(tr("Connection count unknown"));
     updateIcons();
     trackLayout(this);
 }
@@ -644,8 +724,11 @@ void Status::changeEvent(QEvent* event)
 void Status::setTip(int height, bool synced, double progress, const QString& tooltip)
 {
     block->setText(tr("Block %1").arg(QLocale().toString(height)));
+    block->setAccessibleName(block->text());
     block->setToolTip(tooltip);
     sync->setText(synced ? tr("Synced") : tr("Syncing · %1%").arg(progress * 100, 0, 'f', 1));
+    sync->setAccessibleName(sync->text());
+    sync->setAccessibleDescription(synced ? tr("Open node information") : tr("Show synchronization progress"));
     sync->setToolTip(tooltip);
     if (m_synced != synced) {
         m_synced = synced;
@@ -658,5 +741,6 @@ void Status::setTip(int height, bool synced, double progress, const QString& too
 void Status::setConnections(int count, bool enabled)
 {
     connections->setText(enabled ? (count == 1 ? tr("1 connection") : tr("%1 connections").arg(count)) : tr("Network disabled"));
+    connections->setAccessibleName(connections->text());
 }
 } // namespace Reliquiae

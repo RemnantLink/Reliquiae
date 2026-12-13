@@ -31,6 +31,7 @@ QTableView* table(QAbstractItemModel* model, const QString& name)
     auto* view = new QTableView;
     view->setAccessibleName(name);
     view->setModel(model);
+    view->setTabKeyNavigation(false);
     view->setProperty("ledger", true);
     view->setShowGrid(false);
     view->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -100,6 +101,7 @@ FederationTab::FederationTab(QWidget* parent) : QWidget(parent), m_blocks(new Fe
     left->setSpacing(12);
     left->addWidget(label(tr("Members"), "heading"));
     auto* reachability = table(new MemberModel(this), tr("Member RPC reachability"));
+    reachability->setAccessibleDescription(tr("Reachability by member slot. Unknown without a local RPC monitor."));
     reachability->horizontalHeader()->hide();
     reachability->setObjectName("memberTable");
     left->addWidget(reachability, 1);
@@ -132,6 +134,7 @@ FederationTab::FederationTab(QWidget* parent) : QWidget(parent), m_blocks(new Fe
     views->setSpacing(1);
     for (int i = 0; i < 2; ++i) {
         auto* view = table(m_blocks, i ? tr("Previous ten blocks") : tr("Latest ten blocks"));
+        view->setAccessibleDescription(tr("Block height and certificate status for signer slots 0 through 3. Use arrow keys to inspect cells."));
         view->setAlternatingRowColors(true);
         view->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
         view->setColumnWidth(0, 90);
@@ -139,6 +142,8 @@ FederationTab::FederationTab(QWidget* parent) : QWidget(parent), m_blocks(new Fe
         views->addWidget(view);
     }
     right->addLayout(views, 1);
+    setTabOrder(reachability, m_views[0]);
+    setTabOrder(m_views[0], m_views[1]);
     auto* note = label(tr("Signatures reflect each block certificate. Reachability is unknown without a local RPC monitor."), "muted");
     note->setContentsMargins(20, 12, 20, 12);
     note->setWordWrap(true);
@@ -156,6 +161,8 @@ bool FederationTab::updateSnapshot(const uint256& tip, const interfaces::Federat
     const auto roster = QString::fromStdString(snapshot.roster);
     m_roster->setText(roster.isEmpty() ? tr("Unknown") : Reliquiae::abbreviated(roster));
     m_roster->setToolTip(roster);
+    m_roster->setAccessibleName(tr("Roster commitment"));
+    m_roster->setAccessibleDescription(roster);
     m_threshold->setText(snapshot.members ? tr("%1 of %2 signers required").arg(snapshot.threshold).arg(snapshot.members) : tr("Unknown"));
     for (int i = 0; i < m_blocks->rowCount(); ++i) {
         for (int side = 0; side < 2; ++side) m_views[side]->setRowHidden(i, side != i / 10);

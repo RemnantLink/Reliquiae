@@ -226,6 +226,8 @@ DepositDialog::DepositDialog(WalletModel& model, QWidget* parent, const CScript&
         inputs->addWidget(edit);
     }
     m_form->addWidget(m_fields);
+    setTabOrder(m_transaction, m_proof);
+    setTabOrder(m_proof, m_more);
     m_transaction->setFocus();
     m_depth = row(tr("Parent confirmations"));
     m_depth->setObjectName("parentDepth");
@@ -294,6 +296,7 @@ void DepositDialog::load(const Peg::Contract& pair)
     }
     m_claim.contract = pair;
     m_address->setText(pair.address);
+    m_address->setAccessibleDescription(pair.address);
     m_action->setText(tr("Check proof"));
     m_action->setEnabled(true);
 }
@@ -321,6 +324,7 @@ void DepositDialog::showClaim(const Peg::Claim& claim)
     m_fields->hide();
     m_output->show();
     m_destination->setText(claim.destination);
+    m_destination->setAccessibleDescription(claim.destination);
     m_depth->setText(claim.depth < 0 ? tr("Proof is outside the active chain") :
         (claim.mature ? tr("✓  %1 of %2 · ready") : tr("%1 of %2 · immature proof")).arg(claim.depth).arg(claim.required));
     m_depth->setStyleSheet("color:" + (claim.mature ? Reliquiae::success() : Reliquiae::attention()).name());
@@ -381,6 +385,8 @@ WithdrawDialog::WithdrawDialog(WalletModel& model, QWidget* parent) : PegDialog(
     fields->addWidget(m_address, 0, 1, 1, 2);
     fields->addWidget(Reliquiae::label(m_amount->accessibleName(), "strong"), 1, 0);
     fields->addWidget(m_amount, 1, 1);
+    setTabOrder(m_address, m_amount);
+    setTabOrder(m_amount, m_more);
     fields->addWidget(Reliquiae::label(BitcoinUnits::shortName(BitcoinUnits::BTC), "strong"), 1, 2);
     m_fee = row(tr("Sidechain fee"));
     m_fee->setObjectName("sidechainFee");

@@ -12,6 +12,7 @@ class QHBoxLayout;
 class QLabel;
 class QVBoxLayout;
 class QMenuBar;
+class QTabWidget;
 class QPushButton;
 class QToolButton;
 
@@ -20,6 +21,8 @@ constexpr auto SUFFIX = "reliquiae-pqtest · Test network · No real value";
 
 bool active();
 QColor surface();
+QIcon brandIcon();
+void setInvalid(QWidget* field, bool invalid);
 QColor accent();
 QColor success();
 QColor attention();
@@ -35,6 +38,7 @@ struct Metrics {
     int side, padding, gap, control, navigation, footer;
 };
 Metrics metrics(const QSize& size);
+void setupTabs(QTabWidget* tabs);
 void trackLayout(QWidget* widget);
 void stylePage(QWidget* page, const QString& heading);
 

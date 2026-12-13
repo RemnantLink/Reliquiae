@@ -205,8 +205,8 @@ void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
     auto* body = Reliquiae::dialogSheet(this, tr("Options"), Reliquiae::Symbol::Overview, 572);
     body->addWidget(ui->tabWidget, 1);
     ui->tabWidget->setMinimumHeight(344);
-    ui->tabWidget->tabBar()->setExpanding(false);
-    ui->tabWidget->tabBar()->setDrawBase(false);
+    Reliquiae::setupTabs(ui->tabWidget);
+    ui->tabWidget->tabBar()->setAccessibleName(tr("Options categories"));
 
     auto* main = OptionFields(ui->tabMain);
 #ifdef Q_OS_MAC
@@ -244,6 +244,11 @@ void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
         automatic->setVisible(value == 0);
     });
     main->addWidget(ui->enableServer);
+    setTabOrder(ui->bitcoinAtStartup, ui->prune);
+    setTabOrder(ui->prune, ui->pruneSize);
+    setTabOrder(ui->pruneSize, ui->databaseCache);
+    setTabOrder(ui->databaseCache, ui->threadsScriptVerif);
+    setTabOrder(ui->threadsScriptVerif, ui->enableServer);
 
     auto* wallet = OptionFields(ui->tabWallet);
     wallet->setSpacing(28);
@@ -254,6 +259,9 @@ void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
     wallet->addWidget(ui->coinControlFeatures);
     wallet->addWidget(ui->spendZeroConfChange);
     wallet->addWidget(ui->m_enable_psbt_controls);
+    setTabOrder(ui->subFeeFromAmount, ui->coinControlFeatures);
+    setTabOrder(ui->coinControlFeatures, ui->spendZeroConfChange);
+    setTabOrder(ui->spendZeroConfChange, ui->m_enable_psbt_controls);
     if (hybrid) {
         wallet->addWidget(Reliquiae::notice(tr("This wallet uses hybrid v3 addresses. A locked wallet can use cached addresses. Unlock to extend the range or sign.")));
     }
@@ -356,6 +364,7 @@ void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
     links->addWidget(ui->thirdPartyTxUrlsLabel);
     links->addWidget(ui->thirdPartyTxUrls, 1);
     display->addLayout(links);
+    setTabOrder(ui->lang, ui->unit);
     setTabOrder(ui->unit, appearance);
     setTabOrder(appearance, m_address_font);
     setTabOrder(m_address_font, ui->thirdPartyTxUrls);
@@ -381,9 +390,10 @@ void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
     ui->okButton->setProperty("primary", true);
     ui->okButton->setDefault(true);
     actions->addWidget(ui->okButton);
+    body->addLayout(actions);
     setTabOrder(settings, ui->cancelButton);
     setTabOrder(ui->cancelButton, ui->okButton);
-    body->addLayout(actions);
+    ui->tabWidget->tabBar()->setFocus();
 }
 
 OptionsDialog::~OptionsDialog()

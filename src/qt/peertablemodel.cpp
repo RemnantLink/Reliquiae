@@ -93,7 +93,7 @@ QVariant PeerTableModel::data(const QModelIndex& index, int role) const
     auto* rec = const_cast<CNodeCombinedStats*>(&m_peers_data.at(index.row()));
 
     const auto column = static_cast<ColumnIndex>(index.column());
-    if (role == Qt::DisplayRole) {
+    if (role == Qt::DisplayRole || role == Qt::AccessibleTextRole) {
         switch (column) {
         case Transport:
         case PQ:

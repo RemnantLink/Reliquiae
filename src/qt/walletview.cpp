@@ -166,21 +166,25 @@ void WalletView::processNewTransaction(const QModelIndex& parent, int start, int
 void WalletView::gotoOverviewPage()
 {
     setCurrentWidget(overviewPage);
+    if (Reliquiae::active() && isVisible()) overviewPage->setFocus();
 }
 
 void WalletView::gotoHistoryPage()
 {
     setCurrentWidget(transactionsPage);
+    if (Reliquiae::active() && isVisible()) transactionView->setFocus();
 }
 
 void WalletView::gotoReceiveCoinsPage()
 {
     setCurrentWidget(receiveCoinsPage);
+    if (Reliquiae::active() && isVisible()) receiveCoinsPage->setFocus();
 }
 
 void WalletView::gotoSendCoinsPage(QString addr)
 {
     setCurrentWidget(sendCoinsPage);
+    if (Reliquiae::active() && isVisible()) sendCoinsPage->setFocus();
 
     if (!addr.isEmpty())
         sendCoinsPage->setAddress(addr);

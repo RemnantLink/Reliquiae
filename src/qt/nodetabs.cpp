@@ -111,6 +111,9 @@ void RPCConsole::setupNodeTabs()
         tools->addWidget(button);
         button->show();
     }
+    ui->WalletSelector->setAccessibleName(tr("Console wallet"));
+    ui->fontSmallerButton->setAccessibleName(tr("Decrease console font size"));
+    ui->fontBiggerButton->setAccessibleName(tr("Increase console font size"));
     ui->clearButton->setText(tr("Clear"));
     ui->clearButton->setShortcut(QKeySequence(Qt::CTRL + Qt::Key_L));
     ui->clearButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -131,6 +134,12 @@ void RPCConsole::setupNodeTabs()
     connect(run, &QPushButton::clicked, this, &RPCConsole::on_lineEdit_returnPressed);
     prompt->addWidget(run);
     shell->addLayout(prompt);
+    setTabOrder(ui->WalletSelector, ui->fontSmallerButton);
+    setTabOrder(ui->fontSmallerButton, ui->fontBiggerButton);
+    setTabOrder(ui->fontBiggerButton, ui->clearButton);
+    setTabOrder(ui->clearButton, ui->messagesWidget);
+    setTabOrder(ui->messagesWidget, ui->lineEdit);
+    setTabOrder(ui->lineEdit, run);
 
     auto* traffic = page(ui->tab_nettraffic);
     auto* range = pageHeading(ui->tab_nettraffic, tr("Network Traffic"));
@@ -146,6 +155,8 @@ void RPCConsole::setupNodeTabs()
     ui->btnClearTrafficGraph->setText(tr("Clear"));
     range->addWidget(ui->btnClearTrafficGraph);
     ui->btnClearTrafficGraph->show();
+    ui->tab_nettraffic->setFocusProxy(duration);
+    setTabOrder(duration, ui->btnClearTrafficGraph);
     auto* graph = card(traffic);
     auto* legend = new QHBoxLayout;
     legend->addWidget(label(tr("Transfer rate"), "heading"));

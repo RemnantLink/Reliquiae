@@ -149,6 +149,7 @@ void SendCoinsDialog::setupPayment()
     using namespace Reliquiae;
     auto* heading = pageHeading(this, tr("Send"));
     ui->labelBalanceName->setText(tr("Available"));
+    ui->labelBalance->setAccessibleName(tr("Available balance"));
     ui->labelBalanceName->setProperty("muted", true);
     ui->labelBalance->setProperty("strong", true);
     heading->addWidget(ui->labelBalanceName);
@@ -352,6 +353,7 @@ int SendCoinsDialog::confirmPayment(bool enable_send, bool show_unsigned)
     if (show_unsigned || !enable_send) action(tr("Create unsigned"), QMessageBox::Save);
     if (enable_send) action(hybrid ? tr("↗  Sign and send") : tr("Send"), QMessageBox::Yes);
     body->addLayout(actions);
+    cancel->setFocus();
     timer.setTimerType(Qt::PreciseTimer);
     timer.start(1s);
     return review.exec();
@@ -875,7 +877,10 @@ void SendCoinsDialog::updateTabsAndLabels()
         for (int i = 0; i < ui->entries->count(); ++i) {
             auto* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
             entry->setRecipientActions(i == 0 ? ui->addButton : nullptr, ui->entries->count() > 1);
-            if (i == 0) ui->addButton->show();
+            if (i == 0) {
+                setFocusProxy(entry);
+                ui->addButton->show();
+            }
         }
     }
     setupTabChain(nullptr);
@@ -907,7 +912,22 @@ QWidget *SendCoinsDialog::setupTabChain(QWidget *prev)
         if(entry)
         {
             prev = entry->setupTabChain(prev);
+            if (m_fee_detail && i == 0) {
+                setTabOrder(prev, ui->addButton);
+                prev = ui->addButton;
+            }
         }
+    }
+    if (m_fee_detail) {
+        setTabOrder(prev, ui->buttonChooseFee);
+        setTabOrder(ui->buttonChooseFee, ui->buttonMinimizeFee);
+        setTabOrder(ui->buttonMinimizeFee, ui->radioSmartFee);
+        setTabOrder(ui->radioSmartFee, ui->confTargetSelector);
+        setTabOrder(ui->confTargetSelector, ui->radioCustomFee);
+        setTabOrder(ui->radioCustomFee, ui->customFee);
+        setTabOrder(ui->customFee, ui->clearButton);
+        setTabOrder(ui->clearButton, ui->sendButton);
+        return ui->sendButton;
     }
     QWidget::setTabOrder(prev, ui->sendButton);
     QWidget::setTabOrder(ui->sendButton, ui->clearButton);
@@ -979,6 +999,7 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
             ui->labelBalanceName->setText(tr("Watch-only balance:"));
         }
         ui->labelBalance->setText(m_masked ? QStringLiteral("••••••") : BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), balance));
+        if (m_fee_detail) ui->labelBalance->setAccessibleDescription(m_masked ? tr("Balance hidden") : ui->labelBalance->text());
     }
 }
 
@@ -1243,7 +1264,7 @@ void SendCoinsDialog::coinControlChangeEdited(const QString& text)
         // Default to no change address until verified
         // ELEMENTS: it's a map now, should be initialized automatically
         //m_coin_control->destChange = CNoDestination();
-        ui->labelCoinControlChangeLabel->setStyleSheet("QLabel{color:red;}");
+        ui->labelCoinControlChangeLabel->setStyleSheet(Reliquiae::active() ? QString("color: %1").arg(Reliquiae::attention().name()) : "QLabel{color:red;}");
 
         const CTxDestination dest = DecodeDestination(text.toStdString());
 
@@ -1271,13 +1292,13 @@ void SendCoinsDialog::coinControlChangeEdited(const QString& text)
                 else
                 {
                     ui->lineEditCoinControlChange->setText("");
-                    ui->labelCoinControlChangeLabel->setStyleSheet("QLabel{color:black;}");
+                    ui->labelCoinControlChangeLabel->setStyleSheet(Reliquiae::active() ? "" : "QLabel{color:black;}");
                     ui->labelCoinControlChangeLabel->setText("");
                 }
             }
             else // Known change address
             {
-                ui->labelCoinControlChangeLabel->setStyleSheet("QLabel{color:black;}");
+                ui->labelCoinControlChangeLabel->setStyleSheet(Reliquiae::active() ? "" : "QLabel{color:black;}");
 
                 // Query label
                 QString associatedLabel = model->getAddressTableModel()->labelForAddress(text);

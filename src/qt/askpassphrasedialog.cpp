@@ -128,6 +128,9 @@ void AskPassphraseDialog::setupPassphraseSheet()
     submit->setText(heading);
     submit->setProperty("primary", true);
     body->addWidget(ui->buttonBox);
+    setTabOrder(ui->passEdit1, ui->passEdit2);
+    setTabOrder(ui->passEdit2, ui->passEdit3);
+    setTabOrder(ui->passEdit3, ui->toggleShowPasswordButton);
     (mode == Encrypt ? ui->passEdit2 : ui->passEdit1)->setFocus();
     connect(this, &QDialog::rejected, this, &AskPassphraseDialog::secureClearPassFields);
 }

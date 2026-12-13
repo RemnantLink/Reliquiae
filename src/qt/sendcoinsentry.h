@@ -12,6 +12,7 @@
 class WalletModel;
 class QPushButton;
 class QHBoxLayout;
+class QLabel;
 class PlatformStyle;
 
 namespace interfaces {
@@ -80,6 +81,7 @@ protected:
 
 private:
     QHBoxLayout* actions{nullptr};
+    QLabel* m_error{nullptr};
     SendAssetsRecipient recipient;
     Ui::SendCoinsEntry *ui;
     WalletModel *model;

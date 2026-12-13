@@ -63,12 +63,22 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
         ui->payToLayout->setSpacing(10);
         ui->addressBookButton->setText(tr("Address book"));
         ui->addressBookButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        setFocusProxy(ui->payTo);
+        ui->payTo->setAccessibleName(tr("Recipient address"));
+        ui->addAsLabel->setAccessibleName(tr("Recipient label"));
         ui->pasteButton->setAccessibleName(tr("Paste address"));
         ui->deleteButton->setAccessibleName(tr("Remove recipient"));
         ui->useAvailableBalanceButton->setText(tr("Use available"));
         ui->useAvailableBalanceButton->setProperty("link", true);
         ui->checkboxSubtractFeeFromAmount->setToolTip(tr("Split the network fee between the selected recipients."));
         ui->line->hide();
+        m_error = Reliquiae::label({});
+        m_error->setObjectName("errorMessage");
+        m_error->setWordWrap(true);
+        m_error->hide();
+        ui->gridLayout->addWidget(m_error, 5, 1);
+        connect(ui->payTo, &QLineEdit::textChanged, m_error, &QWidget::hide);
+        connect(ui->payAmount, &BitcoinAmountField::valueChanged, m_error, &QWidget::hide);
         actions = new QHBoxLayout;
         ui->gridLayout->addLayout(actions, 4, 1);
         actions->addWidget(ui->checkboxSubtractFeeFromAmount);
@@ -203,7 +213,8 @@ bool SendCoinsEntry::validate(interfaces::Node& node)
     // Check input validity
     bool retval = true;
 
-    if (!model->validateAddress(ui->payTo->text()))
+    const bool valid_address = model->validateAddress(ui->payTo->text());
+    if (!valid_address)
     {
         ui->payTo->setValid(false);
         retval = false;
@@ -228,6 +239,12 @@ bool SendCoinsEntry::validate(interfaces::Node& node)
         retval = false;
     }
 
+    if (m_error && !retval) {
+        const auto error = !valid_address ?
+            tr("Enter a valid recipient address for this network.") : tr("Enter a valid amount above the dust limit.");
+        m_error->setText(error);
+        m_error->show();
+    }
     return retval;
 }
 
@@ -245,7 +262,17 @@ SendAssetsRecipient SendCoinsEntry::getValue()
 
 QWidget *SendCoinsEntry::setupTabChain(QWidget *prev)
 {
-    QWidget::setTabOrder(prev, ui->payTo);
+    if (prev) QWidget::setTabOrder(prev, ui->payTo);
+    if (actions) {
+        setTabOrder(ui->payTo, ui->addressBookButton);
+        setTabOrder(ui->addressBookButton, ui->pasteButton);
+        setTabOrder(ui->pasteButton, ui->deleteButton);
+        setTabOrder(ui->deleteButton, ui->addAsLabel);
+        auto* last = ui->payAmount->setupTabChain(ui->addAsLabel);
+        setTabOrder(last, ui->useAvailableBalanceButton);
+        setTabOrder(ui->useAvailableBalanceButton, ui->checkboxSubtractFeeFromAmount);
+        return ui->checkboxSubtractFeeFromAmount;
+    }
     QWidget::setTabOrder(ui->payTo, ui->addAsLabel);
     QWidget *w = ui->payAmount->setupTabChain(ui->addAsLabel);
     QWidget::setTabOrder(w, ui->checkboxSubtractFeeFromAmount);

@@ -144,6 +144,11 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
         root->addWidget(card);
         vlayout = new QVBoxLayout(card);
         vlayout->setContentsMargins(1, 0, 1, 0);
+        dateWidget->setAccessibleName(tr("Transaction date"));
+        typeWidget->setAccessibleName(tr("Transaction type"));
+        search_widget->setAccessibleName(tr("Search transactions"));
+        amountWidget->setAccessibleName(tr("Minimum amount"));
+        setFocusProxy(dateWidget);
         dateWidget->setItemText(0, tr("All dates"));
         typeWidget->setItemText(0, tr("All types"));
         dateWidget->setFixedWidth(135);
