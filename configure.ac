@@ -202,6 +202,12 @@ AC_ARG_ENABLE([fuzz-binary],
     [enable_fuzz_binary=$enableval],
     [enable_fuzz_binary=yes])
 
+AC_ARG_ENABLE([qt-capture],
+  [AS_HELP_STRING([--enable-qt-capture], [enable disposable offscreen Qt screenshot runs (default is no)])],
+  [], [enable_qt_capture=no])
+AS_IF([test "x$enable_qt_capture" = xyes],
+  [AC_DEFINE([ENABLE_QT_CAPTURE], [1], [Enable offscreen Qt capture hooks])])
+
 AC_ARG_WITH([qrencode],
   [AS_HELP_STRING([--with-qrencode],
   [enable QR code support (default is yes if qt is enabled and libqrencode is found)])],

@@ -365,9 +365,6 @@ void install()
 
 static const Colors* theme(QString choice)
 {
-    if (qApp->platformName() == "offscreen" && !qEnvironmentVariableIsEmpty("RELIQUIAE_QT_THEME")) {
-        choice = qEnvironmentVariable("RELIQUIAE_QT_THEME");
-    }
     const bool dark = choice == "dark" || (choice == "system" && qApp->palette().window().color().lightness() < 128);
     return dark ? &DARK : &LIGHT;
 }

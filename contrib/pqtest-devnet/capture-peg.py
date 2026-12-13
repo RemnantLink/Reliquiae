@@ -7,18 +7,14 @@ import configparser
 from contextlib import contextmanager
 from decimal import Decimal
 import os
-from pathlib import Path
-import shutil
 import socket
-import struct
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.dont_write_bytecode = True
-ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / '.tmp/build-qt/src'
+from capture_common import BIN, ROOT, publish, start, variants
+
 sys.path.insert(0, str(ROOT / 'test/functional'))
 from test_framework import util
 from test_framework.authproxy import JSONRPCException
@@ -100,12 +96,7 @@ def prepare(node, btc):
 
 
 def main():
-    run = Path(tempfile.mkdtemp(dir='/tmp', prefix='rlq-peg-')).resolve()
-    print(run, flush=True)
-    marker = run / 'INCOMPLETE'
-    marker.touch()
-    (ROOT / '.tmp' / run.name).symlink_to(run, target_is_directory=True)
-    os.environ.update(TMPDIR=str(run), PYTHONDONTWRITEBYTECODE='1')
+    run = start(__doc__)
     parent = run / 'bitcoin'
     data = run / 'node'
     parent.mkdir()
@@ -123,32 +114,12 @@ def main():
         with daemon([BIN / 'elementsd', f'-rpcport={side_port}', *side], data / CHAIN / '.cookie',
                     side_port, run / 'side.log') as node:
             fixture = prepare(node, btc)
-        for theme in ('light', 'dark'):
-            shots = run / theme
-            prefs = shots / 'bitcoin.org/Reliquiae.ini'
-            prefs.parent.mkdir(parents=True)
-            prefs.write_text(f'[General]\nappearance={theme}\nUseEmbeddedMonospacedFont=false\n')
-            env = dict(os.environ, QT_QPA_PLATFORM='offscreen', RELIQUIAE_QT_SCREENSHOT_DIR=str(shots), **fixture)
-            for key in ('RELIQUIAE_QT_COMPACT', 'RELIQUIAE_QT_THEME', 'RELIQUIAE_QT_PAYEE'):
-                env.pop(key, None)
-            with (shots / 'qt.log').open('w') as log:
-                subprocess.run([BIN / 'qt/elements-qt', '-splash=0', '-wallet=Lab wallet', *side], env=env,
-                               stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
-            for name in ('deposit', 'deposit-immature', 'withdraw', 'withdraw-pending', 'withdraw-unpaid'):
-                image = shots / f'{name}.png'
-                header = image.read_bytes()[:24]
-                if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', header[16:]) != (1280, 800):
-                    raise RuntimeError(f'Bad capture {image}')
-                subprocess.run(['sips', '-s', 'format', 'bmp', image, '--out', shots / 'check.bmp'],
-                               check=True, stdout=subprocess.DEVNULL)
-                files.append((image, f'{name}-{theme}.png'))
+        for view in variants(run):
+            files.extend(view.launch(['-wallet=Lab wallet', *side],
+                                     ('deposit', 'deposit-immature', 'withdraw', 'withdraw-pending', 'withdraw-unpaid'),
+                                     **fixture))
 
-    output = ROOT / '.tmp/phase5'
-    output.mkdir(exist_ok=True)
-    for image, name in files:
-        shutil.copyfile(image, output / name)
-        print((output / name).relative_to(ROOT))
-    marker.rename(run / 'COMPLETE')
+    publish(run, files)
 
 
 if __name__ == '__main__':

@@ -1744,6 +1744,7 @@ void UnitDisplayStatusBarControl::onMenuSelection(QAction* action)
     }
 }
 
+#ifdef ENABLE_QT_CAPTURE
 void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
 {
     // Each step selects a page, then grabs it after layout and model updates settle.
@@ -1753,7 +1754,12 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
     auto steps = std::make_shared<std::vector<Step>>();
 #ifdef ENABLE_WALLET
     if (walletFrame) {
-        steps->push_back({"overview", [this] { gotoOverviewPage(); }, main});
+        steps->push_back({"overview", [this] {
+            // Isolated regression chains start at genesis with the download
+            // overlay open. Dismiss it just as the Hide button would.
+            if (modalOverlay->isLayerVisible()) modalOverlay->closeClicked();
+            gotoOverviewPage();
+        }, main});
         // The disposable devnet supplies a real payee. Only exercise review
         // offscreen, and always cancel it without committing a payment.
         const auto payee = qEnvironmentVariable("RELIQUIAE_QT_PAYEE");
@@ -1973,3 +1979,4 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
     };
     QTimer::singleShot(delay_ms, this, [next] { (*next)(0); });
 }
+#endif // ENABLE_QT_CAPTURE

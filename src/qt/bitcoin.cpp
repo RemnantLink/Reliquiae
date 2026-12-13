@@ -399,8 +399,10 @@ void BitcoinApplication::initializeResult(bool success, interfaces::BlockAndHead
         }
         Q_EMIT splashFinished();
         Q_EMIT windowShown(window);
+#ifdef ENABLE_QT_CAPTURE
         const QString shots = QString::fromLocal8Bit(qgetenv("RELIQUIAE_QT_SCREENSHOT_DIR"));
-        if (!shots.isEmpty()) window->captureScreenshots(shots, 8000);
+        if (platformName() == "offscreen" && !shots.isEmpty()) window->captureScreenshots(shots, 8000);
+#endif
 
         pollShutdownTimer->start(SHUTDOWN_POLLING_DELAY);
     } else {
@@ -490,12 +492,14 @@ int GuiMain(int argc, char* argv[])
 #endif
 
     BitcoinApplication app;
+#ifdef ENABLE_QT_CAPTURE
     // Keep disposable offscreen runs independent of desktop settings.
     const auto capture_dir = qEnvironmentVariable("RELIQUIAE_QT_SCREENSHOT_DIR");
     if (app.platformName() == "offscreen" && !capture_dir.isEmpty()) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, capture_dir);
     }
+#endif
     GUIUtil::LoadFont(QStringLiteral(":/fonts/monospace"));
 
     /// 2. Parse command-line options. We do this after qt in order to show an error if there are problems parsing these
@@ -578,6 +582,7 @@ int GuiMain(int argc, char* argv[])
         return EXIT_FAILURE;
     }
 
+#ifdef ENABLE_QT_CAPTURE
     // The disposable capture run supplies -datadir, bypassing the first-run
     // picker. Exercise it before installing the network-wide theme.
     if (app.platformName() == "offscreen" && !capture_dir.isEmpty() && Params().NetworkIDString() == CBaseChainParams::PQTEST &&
@@ -593,6 +598,7 @@ int GuiMain(int argc, char* argv[])
         });
         intro.exec();
     }
+#endif
 
     QScopedPointer<const NetworkStyle> networkStyle(NetworkStyle::instantiate(Params().NetworkIDString()));
     assert(!networkStyle.isNull());

@@ -5,94 +5,54 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
-import os
-from pathlib import Path
 import shutil
-import struct
 import subprocess
 import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 import devnet
 
-ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / '.tmp/build-qt/src'
-OUTPUT = ROOT / '.tmp/phase4'
+from capture_common import BIN, publish, start, variants
+
 PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'transaction-detail',
          'intro', 'sync', 'options-main', 'options-wallet', 'options-network', 'options-display', 'encrypt',
          'node-information',
          'node-console', 'node-traffic', 'node-peers', 'node-federation')
 
 
-def capture(run, peer, identity, payee, theme, compact):
-    size = (1024, 700) if compact else (1280, 800)
-    work = run / (theme + ('-compact' if compact else ''))
-    shots = work / 'shots'
-    shots.mkdir(parents=True)
-    # Exercise the stored Display preferences in an isolated Qt profile.
-    preferences = shots / 'bitcoin.org/Reliquiae.ini'
-    preferences.parent.mkdir()
-    preferences.write_text(f'[General]\nappearance={theme}\nUseEmbeddedMonospacedFont=false\n'
-                           + ('pqrequireauth=true\n' if compact else ''))
-    data = work / 'node'
+def capture(run, peer, identity, payee, view):
+    if view.compact:
+        with view.preferences.open('a') as prefs:
+            prefs.write('pqrequireauth=true\n')
+    data = view.work / 'node'
     wallet = data / devnet.CHAIN / 'wallets/Lab wallet'
     wallet.mkdir(parents=True)
     shutil.copyfile(run / 'payer.dat', wallet / 'wallet.dat')
-    env = dict(os.environ, TMPDIR=str(work), QT_QPA_PLATFORM='offscreen', RELIQUIAE_QT_PAYEE=payee,
-               RELIQUIAE_QT_SCREENSHOT_DIR=str(shots))
-    env.pop('RELIQUIAE_QT_THEME', None)
-    env.pop('RELIQUIAE_QT_COMPACT', None)
-    if compact:
-        env['RELIQUIAE_QT_COMPACT'] = '1'
-    args = [BIN / 'qt/elements-qt', '-chain=' + devnet.CHAIN, f'-datadir={data}',
+    args = ['-chain=' + devnet.CHAIN, f'-datadir={data}',
             '-wallet=Lab wallet', '-connect=' + peer, '-listen=0', '-listenonion=0',
-            '-dnsseed=0', '-fixedseeds=0', '-discover=0', '-splash=0',
+            '-dnsseed=0', '-fixedseeds=0', '-discover=0',
             '-validatepegin=0', '-fallbackfee=0.0002', '-printtoconsole=1']
     # Exercise both trust policies on fresh sessions. The compact views
     # deliberately leave this non-member relay unpinned.
-    if compact:
+    if view.compact:
         # The relay is unpinned, so a saved requirement would prevent sync.
         # The override must win without overwriting the next launch's preference.
         args.append('-pqrequireauth=0')
     else:
         args.append('-pqpeer=' + identity)
-    with (work / 'qt.log').open('w') as log:
-        subprocess.run(args, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
-
-    if compact and 'pqrequireauth=true' not in preferences.read_text().splitlines():
+    verified = view.launch(args, PAGES, RELIQUIAE_QT_PAYEE=payee)
+    if view.compact and 'pqrequireauth=true' not in view.preferences.read_text().splitlines():
         raise RuntimeError('Startup override overwrote the GUI peer policy')
-
-    # Decode after the owned process has exited. Publish only the original PNGs.
-    verified = []
-    destination = OUTPUT / 'compact' if compact else OUTPUT
-    for page in PAGES:
-        source = shots / (page + '.png')
-        with source.open('rb') as stream:
-            header = stream.read(24)
-        if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', header[16:24]) != size:
-            raise RuntimeError(f'Unexpected image or dimensions in {source}')
-        subprocess.run(['sips', '-s', 'format', 'bmp', source, '--out', work / 'decode.bmp'],
-                       check=True, stdout=subprocess.DEVNULL)
-        verified.append((source, destination / f'{page}-{theme}.png'))
     return verified
 
 
 def main():
-    # Keep every process's data, settings, logs and images outside protected
-    # folders. Expose the disposable run in the worktree via a unique link.
-    run = Path(tempfile.mkdtemp(dir='/tmp', prefix='rlq-qt-')).resolve()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    (ROOT / '.tmp' / run.name).symlink_to(run, target_is_directory=True)
-    print(run, flush=True)
-    marker = run / 'INCOMPLETE'
-    marker.touch()
-    os.environ.update(TMPDIR=str(run), PYTHONDONTWRITEBYTECODE='1')
+    run = start(__doc__)
     # The devnet requires its data outside its source tree. Stage an unchanged
     # standalone copy with the data in a sibling of that tree.
     launcher = run / 'source/contrib/pqtest-devnet/devnet.py'
     launcher.parent.mkdir(parents=True)
-    shutil.copyfile(Path(devnet.__file__), launcher)
+    shutil.copyfile(devnet.__file__, launcher)
     data = run / 'devnet'
 
     def command(action):
@@ -124,17 +84,13 @@ def main():
                                       for txid in payments), 'incoming payment confirmations', 60)
         rpc.call('backupwallet', str(run / 'payer.dat'), wallet='payer')
         with ThreadPoolExecutor(max_workers=4) as pool:
-            jobs = [pool.submit(capture, run, relay['listen'], identity, payee, theme, compact)
-                    for theme in ('light', 'dark') for compact in (False, True)]
+            jobs = [pool.submit(capture, run, relay['listen'], identity, payee, view)
+                    for view in variants(run)]
             files = [pair for job in jobs for pair in job.result()]
     finally:
         command('down')
 
-    for source, target in files:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        print(target.relative_to(ROOT))
-    marker.rename(run / 'COMPLETE')
+    publish(run, files)
 
 
 if __name__ == '__main__':
