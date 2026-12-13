@@ -247,10 +247,14 @@ extern std::map<CNetAddr, LocalServiceInfo> mapLocalHost GUARDED_BY(g_maplocalho
 extern const std::string NET_MESSAGE_COMMAND_OTHER;
 typedef std::map<std::string, uint64_t> mapMsgCmdSize; //command, total bytes
 
+namespace pq { class Transport; }
+
 class CNodeStats
 {
 public:
     NodeId nodeid;
+    std::string transport_protocol_type;
+    bool pq{false};
     ServiceFlags nServices;
     bool fRelayTxes;
     std::chrono::seconds m_last_send;
@@ -414,6 +418,12 @@ class CNode
 {
     friend class CConnman;
     friend struct ConnmanTestMsg;
+
+    // Present only on pqtest. The receive thread publishes the send keys
+    // after queueing Finished. Subsequently each direction has its own lock.
+    std::unique_ptr<pq::Transport> m_pq;
+    std::atomic<bool> m_transport_ready{false};
+    bool ReadMessages(Span<const uint8_t> bytes, bool& complete, std::chrono::microseconds time) EXCLUSIVE_LOCKS_REQUIRED(cs_vRecv);
 
 public:
     std::unique_ptr<TransportDeserializer> m_deserializer;
@@ -609,6 +619,8 @@ public:
     std::atomic<std::chrono::microseconds> m_min_ping_time{std::chrono::microseconds::max()};
 
     CNode(NodeId id, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> sock, const CAddress& addrIn, uint64_t nKeyedNetGroupIn, uint64_t nLocalHostNonceIn, const CAddress& addrBindIn, const std::string& addrNameIn, ConnectionType conn_type_in, bool inbound_onion);
+    ~CNode();
+    bool TransportReady() const { return m_transport_ready.load(); }
     CNode(const CNode&) = delete;
     CNode& operator=(const CNode&) = delete;
 

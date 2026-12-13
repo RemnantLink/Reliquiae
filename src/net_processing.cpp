@@ -4717,6 +4717,8 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
     // disconnect misbehaving peers even before the version handshake is complete.
     if (MaybeDiscourageAndDisconnect(*pto, *peer)) return true;
 
+    if (!pto->TransportReady()) return true;
+
     // Initiate version handshake for outbound connections
     if (!pto->IsInboundConn() && WITH_LOCK(peer->m_msgproc_mutex, return !peer->m_outbound_version_message_sent)) {
         LOCK(peer->m_msgproc_mutex);

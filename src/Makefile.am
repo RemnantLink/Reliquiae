@@ -364,6 +364,10 @@ libbitcoin_node_a_SOURCES = \
   init.cpp \
   mainchainrpc.cpp \
   mapport.cpp \
+  crypto/mlkem.c crypto/mlkem.h \
+  crypto/xwing.cpp crypto/xwing.h \
+  monocypher/monocypher.c monocypher/monocypher.h \
+  pq_transport.cpp pq_transport.h \
   net.cpp \
   net_processing.cpp \
   node/blockstorage.cpp \
@@ -869,7 +873,7 @@ CLEANFILES += wallet/test/*.gcda wallet/test/*.gcno
 CLEANFILES += zmq/*.gcda zmq/*.gcno
 CLEANFILES += obj/build.h
 
-EXTRA_DIST = $(CTAES_DIST) mldsa-native
+EXTRA_DIST = $(CTAES_DIST) mldsa-native mlkem-native monocypher/LICENCE.md monocypher/README
 
 
 config/bitcoin-config.h: config/stamp-h1

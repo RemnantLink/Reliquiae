@@ -22,6 +22,7 @@
 #include <netaddress.h>
 #include <netbase.h>
 #include <node/ui_interface.h>
+#include <pq_transport.h>
 #include <protocol.h>
 #include <random.h>
 #include <scheduler.h>
@@ -622,6 +623,8 @@ Network CNode::ConnectedThroughNetwork() const
 void CNode::CopyStats(CNodeStats& stats)
 {
     stats.nodeid = this->GetId();
+    stats.pq = m_pq && TransportReady();
+    stats.transport_protocol_type = !m_pq ? "v1" : (stats.pq ? "xwing-v1" : "detecting");
     X(nServices);
     X(addr);
     X(addrBind);
@@ -682,6 +685,34 @@ bool CNode::ReceiveMsgBytes(Span<const uint8_t> msg_bytes, bool& complete)
     LOCK(cs_vRecv);
     m_last_recv = std::chrono::duration_cast<std::chrono::seconds>(time);
     nRecvBytes += msg_bytes.size();
+    if (!m_pq) return ReadMessages(msg_bytes, complete, time);
+
+    while (!msg_bytes.empty()) {
+        pq::Bytes output;
+        if (!TransportReady()) {
+            if (m_pq->Expired() || !m_pq->Handshake(msg_bytes, output)) {
+                LogPrintf("pqtest hybrid handshake refused (invalid handshake or downgrade, v1 and classical v2 disabled) peer=%d\n", id);
+                return false;
+            }
+            if (!output.empty()) {
+                LOCK(cs_vSend);
+                nSendSize += output.size();
+                vSendMsg.push_back(std::move(output));
+            }
+            if (m_pq->Ready()) m_transport_ready = true;
+        } else {
+            if (!m_pq->Receive(msg_bytes, output)) {
+                LogPrint(BCLog::NET, "pqtest invalid encrypted record peer=%d\n", id);
+                return false;
+            }
+            if (!output.empty() && !ReadMessages(output, complete, time)) return false;
+        }
+    }
+    return true;
+}
+
+bool CNode::ReadMessages(Span<const uint8_t> msg_bytes, bool& complete, std::chrono::microseconds time)
+{
     while (msg_bytes.size() > 0) {
         // absorb network data
         int handled = m_deserializer->Read(msg_bytes);
@@ -1390,6 +1421,10 @@ bool CConnman::InactivityCheck(const CNode& node) const
     const auto last_send{node.m_last_send.load()};
     const auto last_recv{node.m_last_recv.load()};
 
+    if (!node.TransportReady() && node.m_pq && node.m_pq->Expired()) {
+        LogPrint(BCLog::NET, "pqtest hybrid handshake timeout peer=%d\n", node.GetId());
+        return true;
+    }
     if (!ShouldRunInactivityChecks(node, now)) return false;
 
     if (last_recv.count() == 0 || last_send.count() == 0) {
@@ -1459,7 +1494,7 @@ bool CConnman::GenerateSelectSet(const std::vector<CNode*>& nodes,
         if (select_send) {
             send_set.insert(pnode->m_sock->Get());
             // Only stop receiving new messages, but keep processing incomplete ones
-            if (pnode->m_deserializer->IsEmpty())
+            if (pnode->m_deserializer->IsEmpty() && (!pnode->m_pq || !pnode->m_pq->HasPartialRecord()))
                 continue;
         }
         if (select_recv) {
@@ -1656,11 +1691,13 @@ void CConnman::SocketHandlerConnected(const std::vector<CNode*>& nodes,
             }
             if (nBytes > 0)
             {
+                const bool was_ready = pnode->TransportReady();
                 bool notify = false;
                 if (!pnode->ReceiveMsgBytes({pchBuf, (size_t)nBytes}, notify)) {
                     pnode->CloseSocketDisconnect();
                 }
                 RecordBytesRecv(nBytes);
+                if (!was_ready && pnode->TransportReady()) WakeMessageHandler();
                 if (notify) {
                     size_t nSizeAdded = 0;
                     auto it(pnode->vRecvMsg.begin());
@@ -3063,7 +3100,20 @@ CNode::CNode(NodeId idIn, ServiceFlags nLocalServicesIn, std::shared_ptr<Sock> s
 
     m_deserializer = std::make_unique<V1TransportDeserializer>(V1TransportDeserializer(Params(), id, SER_NETWORK, INIT_PROTO_VERSION));
     m_serializer = std::make_unique<V1TransportSerializer>(V1TransportSerializer());
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
+        pq::Bytes initial;
+        m_pq = std::make_unique<pq::Transport>(Params(), !IsInboundConn(), initial);
+        if (m_pq->Failed()) fDisconnect = true;
+        if (!initial.empty()) {
+            nSendSize = initial.size();
+            vSendMsg.push_back(std::move(initial));
+        }
+    } else {
+        m_transport_ready = true;
+    }
 }
+
+CNode::~CNode() = default;
 
 bool CConnman::NodeFullyConnected(const CNode* pnode)
 {
@@ -3090,16 +3140,30 @@ void CConnman::PushMessage(CNode* pnode, CSerializedNetMsg&& msg)
     // make sure we use the appropriate network transport format
     std::vector<unsigned char> serializedHeader;
     pnode->m_serializer->prepareForTransport(msg, serializedHeader);
-    size_t nTotalSize = nMessageSize + serializedHeader.size();
+    const size_t message_bytes = nMessageSize + serializedHeader.size();
 
     size_t nBytesSent = 0;
     {
         LOCK(pnode->cs_vSend);
         bool optimisticSend(pnode->vSendMsg.empty());
+        if (pnode->m_pq) {
+            // Serialize encryption with queue insertion to preserve nonce order.
+            if (!pnode->TransportReady()) {
+                pnode->fDisconnect = true;
+                return;
+            }
+            serializedHeader = pnode->m_pq->Send(serializedHeader, msg.data);
+            if (serializedHeader.empty()) {
+                pnode->fDisconnect = true;
+                return;
+            }
+            nMessageSize = 0;
+        }
 
-        //log total amount of bytes per message type
-        pnode->mapSendBytesPerMsgCmd[msg.m_type] += nTotalSize;
-        pnode->nSendSize += nTotalSize;
+        // Per-command counts match the inner receive parser. Queue limits
+        // and socket totals include the complete encrypted wire size.
+        pnode->mapSendBytesPerMsgCmd[msg.m_type] += message_bytes;
+        pnode->nSendSize += serializedHeader.size() + nMessageSize;
 
         if (pnode->nSendSize > nSendBufferMaxSize && !pnode->fPauseSend) {
             pnode->m_pause_send_since = GetTime<std::chrono::seconds>();
