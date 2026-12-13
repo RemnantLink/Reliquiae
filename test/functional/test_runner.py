@@ -98,6 +98,7 @@ BASE_SCRIPTS = [
     'feature_block_subsidy.py',
     'feature_pq_auth.py',
     'feature_pq_blocksign.py',
+    'feature_pq_peg.py',
     'feature_pq_spend.py',
     'feature_pq_wallet.py',
     'feature_pq_transport.py',
