@@ -1950,46 +1950,52 @@ bool DescriptorScriptPubKeyMan::SetupDescriptorGeneration(const CExtKey& master_
 
     int64_t creation_time = GetTime();
 
-    std::string xpub = EncodeExtPubKey(master_key.Neuter());
-
-    // Build descriptor string
-    std::string desc_prefix;
-    std::string desc_suffix = "/*)";
-    switch (addr_type) {
-    case OutputType::LEGACY: {
-        desc_prefix = "pkh(" + xpub + "/44'";
-        break;
-    }
-    case OutputType::P2SH_SEGWIT: {
-        desc_prefix = "sh(wpkh(" + xpub + "/49'";
-        desc_suffix += ")";
-        break;
-    }
-    case OutputType::BECH32: {
-        desc_prefix = "wpkh(" + xpub + "/84'";
-        break;
-    }
-    case OutputType::BECH32M: {
-        desc_prefix = "tr(" + xpub  + "/86'";
-        break;
-    }
-    } // no default case, so the compiler can warn about missing cases
-    assert(!desc_prefix.empty());
-
-    // Mainnet derives at 0', testnet and regtest derive at 1'
-    if (Params().IsTestChain()) {
-        desc_prefix += "/1'";
+    std::string desc_str;
+    if (Params().GetConsensus().hybrid_spends) {
+        desc_str = "pqh(" + master_key.key.GetPubKey().GetID().GetHex() + (internal ? "/1'/*')" : "/0'/*')");
     } else {
-        desc_prefix += "/0'";
-    }
+        std::string xpub = EncodeExtPubKey(master_key.Neuter());
 
-    std::string internal_path = internal ? "/1" : "/0";
-    std::string desc_str = desc_prefix + "/0'" + internal_path + desc_suffix;
+        // Build descriptor string
+        std::string desc_prefix;
+        std::string desc_suffix = "/*)";
+        switch (addr_type) {
+        case OutputType::LEGACY: {
+            desc_prefix = "pkh(" + xpub + "/44'";
+            break;
+        }
+        case OutputType::P2SH_SEGWIT: {
+            desc_prefix = "sh(wpkh(" + xpub + "/49'";
+            desc_suffix += ")";
+            break;
+        }
+        case OutputType::BECH32: {
+            desc_prefix = "wpkh(" + xpub + "/84'";
+            break;
+        }
+        case OutputType::BECH32M: {
+            desc_prefix = "tr(" + xpub  + "/86'";
+            break;
+        }
+        } // no default case, so the compiler can warn about missing cases
+        assert(!desc_prefix.empty());
+
+        // Mainnet derives at 0', testnet and regtest derive at 1'
+        if (Params().IsTestChain()) {
+            desc_prefix += "/1'";
+        } else {
+            desc_prefix += "/0'";
+        }
+
+        std::string internal_path = internal ? "/1" : "/0";
+        desc_str = desc_prefix + "/0'" + internal_path + desc_suffix;
+    }
 
     // Make the descriptor
     FlatSigningProvider keys;
     std::string error;
     std::unique_ptr<Descriptor> desc = Parse(desc_str, keys, error, false);
+    if (!desc) throw std::runtime_error("Invalid generated descriptor: " + error);
     WalletDescriptor w_desc(std::move(desc), creation_time, 0, 0, 0);
     m_wallet_descriptor = w_desc;
 

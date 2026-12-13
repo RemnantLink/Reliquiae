@@ -53,6 +53,7 @@ const std::string SETTINGS{"settings"};
 const std::string TX{"tx"};
 const std::string VERSION{"version"};
 const std::string WALLETDESCRIPTOR{"walletdescriptor"};
+const std::string PQHCACHE{"pqhcache"};
 const std::string WALLETDESCRIPTORCACHE{"walletdescriptorcache"};
 const std::string WALLETDESCRIPTORLHCACHE{"walletdescriptorlhcache"};
 const std::string WALLETDESCRIPTORCKEY{"walletdescriptorckey"};
@@ -266,6 +267,9 @@ bool WalletBatch::WriteDescriptorLastHardenedCache(const CExtPubKey& xpub, const
 
 bool WalletBatch::WriteDescriptorCacheItems(const uint256& desc_id, const DescriptorCache& cache)
 {
+    for (const auto& [index, program] : cache.hybrid_programs) {
+        if (!WriteIC(std::make_pair(DBKeys::PQHCACHE, std::make_pair(desc_id, index)), program)) return false;
+    }
     for (const auto& parent_xpub_pair : cache.GetCachedParentExtPubKeys()) {
         if (!WriteDescriptorParentCache(parent_xpub_pair.second, desc_id, parent_xpub_pair.first)) {
             return false;
@@ -709,6 +713,12 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 wss.m_descriptor_caches[id] = DescriptorCache();
             }
             pwallet->LoadDescriptorScriptPubKeyMan(id, desc);
+        } else if (strType == DBKeys::PQHCACHE) {
+            uint256 id, program;
+            uint32_t index;
+            ssKey >> id >> index;
+            ssValue >> program;
+            wss.m_descriptor_caches[id].hybrid_programs[index] = program;
         } else if (strType == DBKeys::WALLETDESCRIPTORCACHE) {
             bool parent = true;
             uint256 desc_id;

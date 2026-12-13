@@ -5,6 +5,8 @@
 #include <script/descriptor.h>
 
 #include <key_io.h>
+#include <chainparams.h>
+#include <pq_key.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <script/standard.h>
@@ -487,6 +489,64 @@ public:
         if (m_derive == DeriveType::HARDENED) extkey.Derive(extkey, pos | 0x80000000UL);
         key = extkey.key;
         return true;
+    }
+};
+
+// Wallet-local root reference. No public child derivation or private text export.
+class HybridDescriptor final : public Descriptor
+{
+    const CKeyID m_root;
+    const bool m_change;
+    const uint256 m_genesis;
+
+    std::shared_ptr<pq::SigningKey> Child(int pos, const SigningProvider& provider) const
+    {
+        CKey seed;
+        if (pos < 0 || !provider.GetKey(m_root, seed)) return {};
+        return std::make_shared<pq::SigningKey>(pq::Derive(seed, m_genesis, 0, m_change, pos));
+    }
+
+public:
+    HybridDescriptor(CKeyID root, bool change)
+        : m_root(root), m_change(change), m_genesis(Params().HashGenesisBlock()) {}
+    bool IsRange() const override { return true; }
+    bool IsSolvable() const override { return true; }
+    bool IsSingleType() const override { return true; }
+    std::optional<OutputType> GetOutputType() const override { return OutputType::BECH32M; }
+    std::string ToString() const override
+    {
+        return AddChecksum("pqh(" + m_root.GetHex() + (m_change ? "/1'/*')" : "/0'/*')"));
+    }
+    bool ToPrivateString(const SigningProvider&, std::string&) const override { return false; }
+    bool ToNormalizedString(const SigningProvider&, std::string& str, const DescriptorCache*) const override
+    {
+        str = ToString();
+        return true;
+    }
+    bool Expand(int pos, const SigningProvider& provider, std::vector<CScript>& scripts,
+                FlatSigningProvider& out, DescriptorCache* cache) const override
+    {
+        auto key = Child(pos, provider);
+        if (!key) return false;
+        scripts = {pq::SpendScript(*key, m_genesis)};
+        out.hybrid_keys.try_emplace(scripts.front(), nullptr);
+        if (cache) std::copy_n(scripts.front().begin() + 2, 32, cache->hybrid_programs[pos].begin());
+        return true;
+    }
+    bool ExpandFromCache(int pos, const DescriptorCache& cache, std::vector<CScript>& scripts,
+                         FlatSigningProvider& out) const override
+    {
+        const auto it = cache.hybrid_programs.find(pos);
+        if (pos < 0 || it == cache.hybrid_programs.end()) return false;
+        const auto& h = it->second;
+        scripts = {CScript() << OP_3 << std::vector<uint8_t>(h.begin(), h.end())};
+        out.hybrid_keys.try_emplace(scripts.front(), nullptr);
+        return true;
+    }
+    void ExpandPrivate(int pos, const SigningProvider& provider, FlatSigningProvider& out) const override
+    {
+        auto key = Child(pos, provider);
+        if (key) out.hybrid_keys[pq::SpendScript(*key, m_genesis)] = key;
     }
 };
 
@@ -1403,6 +1463,17 @@ std::unique_ptr<Descriptor> Parse(const std::string& descriptor, FlatSigningProv
 {
     Span<const char> sp{descriptor};
     if (!CheckChecksum(sp, require_checksum, error)) return nullptr;
+    if (sp.size() >= 4 && std::equal(sp.begin(), sp.begin() + 4, "pqh(")) {
+        const std::string expr(sp.begin(), sp.end());
+        if (!Params().GetConsensus().hybrid_spends || expr.size() != 51 ||
+            !IsHex(expr.substr(4, 40)) || (expr.substr(44) != "/0'/*')" && expr.substr(44) != "/1'/*')")) {
+            error = "Expected pqtest pqh(rootid/branch'/*') with branch 0 or 1";
+            return nullptr;
+        }
+        CKeyID root;
+        root.SetHex(expr.substr(4, 40));
+        return std::make_unique<HybridDescriptor>(root, expr[45] == '1');
+    }
     uint32_t key_exp_index = 0;
     auto ret = ParseScript(key_exp_index, sp, ParseScriptContext::TOP, out, error);
     if (sp.size() == 0 && ret) return std::unique_ptr<Descriptor>(std::move(ret));
@@ -1468,6 +1539,11 @@ bool DescriptorCache::GetCachedLastHardenedExtPubKey(uint32_t key_exp_pos, CExtP
 DescriptorCache DescriptorCache::MergeAndDiff(const DescriptorCache& other)
 {
     DescriptorCache diff;
+    for (const auto& [pos, program] : other.hybrid_programs) {
+        const auto [it, inserted] = hybrid_programs.emplace(pos, program);
+        if (inserted) diff.hybrid_programs.emplace(pos, program);
+        if (it->second != program) throw std::runtime_error("Conflicting pqh cache entry");
+    }
     for (const auto& parent_xpub_pair : other.GetCachedParentExtPubKeys()) {
         CExtPubKey xpub;
         if (GetCachedParentExtPubKey(parent_xpub_pair.first, xpub)) {

@@ -13,11 +13,17 @@
 #include <script/standard.h>
 #include <sync.h>
 
+#include <memory>
+
+namespace pq { struct SigningKey; }
+
 /** An interface to be implemented by keystores that support signing. */
 class SigningProvider
 {
 public:
     virtual ~SigningProvider() {}
+    virtual bool HasHybrid(const CScript& script) const { return false; }
+    virtual const pq::SigningKey* GetHybridKey(const CScript& script) const { return nullptr; }
     virtual bool GetCScript(const CScriptID &scriptid, CScript& script) const { return false; }
     virtual bool HaveCScript(const CScriptID &scriptid) const { return false; }
     virtual bool GetPubKey(const CKeyID &address, CPubKey& pubkey) const { return false; }
@@ -71,6 +77,14 @@ public:
 
 struct FlatSigningProvider final : public SigningProvider
 {
+    // Null key means a cached public destination.
+    std::map<CScript, std::shared_ptr<const pq::SigningKey>> hybrid_keys;
+    bool HasHybrid(const CScript& script) const override { return hybrid_keys.count(script); }
+    const pq::SigningKey* GetHybridKey(const CScript& script) const override
+    {
+        const auto it = hybrid_keys.find(script);
+        return it == hybrid_keys.end() ? nullptr : it->second.get();
+    }
     std::map<CScriptID, CScript> scripts;
     std::map<CKeyID, CPubKey> pubkeys;
     std::map<CKeyID, std::pair<CPubKey, KeyOriginInfo>> origins;

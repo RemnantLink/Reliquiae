@@ -15,5 +15,9 @@ struct SigningKey {
     bool Public(Span<uint8_t> xonly, Span<uint8_t> mlpk) const;
     bool Sign(const uint256& digest, const std::string& context, Span<uint8_t> schnorr_sig, Span<uint8_t> ml_sig) const;
 };
+// Single account by default. All children require the full secret seed.
+SigningKey Derive(const CKey& seed, const uint256& genesis, uint32_t account, bool change, uint32_t index);
+CScript SpendScript(const SigningKey& key, const uint256& genesis);
+CScriptWitness SpendWitness(const SigningKey* key = nullptr, const uint256& digest = {});
 } // namespace pq
 #endif

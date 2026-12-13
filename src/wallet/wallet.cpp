@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <wallet/wallet.h>
+#include <script/hybrid.h>
 
 #include <blindpsbt.h>
 #include <chain.h>
@@ -2513,7 +2514,7 @@ bool CWallet::GetNewDestination(const OutputType type, const std::string label, 
     if (spk_man) {
         spk_man->TopUp();
         result = spk_man->GetNewDestination(type, dest, error);
-        if (add_blinding_key) {
+        if (add_blinding_key && !(Params().GetConsensus().hybrid_spends && hybrid::IsProgram(GetScriptForDestination(dest)))) {
             CPubKey blinding_pubkey = GetBlindingPubKey(GetScriptForDestination(dest));
             std::visit(SetBlindingPubKeyVisitor(blinding_pubkey), dest);
         }
@@ -2536,7 +2537,7 @@ bool CWallet::GetNewChangeDestination(const OutputType type, CTxDestination& des
     if (!reservedest.GetReservedDestination(dest, true, error)) {
         return false;
     }
-    if (add_blinding_key) {
+    if (add_blinding_key && !(Params().GetConsensus().hybrid_spends && hybrid::IsProgram(GetScriptForDestination(dest)))) {
         CPubKey blinding_pubkey = GetBlindingPubKey(GetScriptForDestination(dest));
         reservedest.SetBlindingPubKey(blinding_pubkey, dest);
     }
@@ -3017,6 +3018,9 @@ std::shared_ptr<CWallet> CWallet::Create(WalletContext& context, const std::stri
         }
     }
 
+    if (Params().GetConsensus().hybrid_spends && walletInstance->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS)) {
+        walletInstance->m_default_address_type = OutputType::BECH32M;
+    }
     if (!args.GetArg("-addresstype", "").empty()) {
         std::optional<OutputType> parsed = ParseOutputType(args.GetArg("-addresstype", ""));
         if (!parsed) {
@@ -3691,10 +3695,17 @@ void CWallet::SetupDescriptorScriptPubKeyMans()
 
         // Get the extended key
         CExtKey master_key;
-        master_key.SetSeed(seed_key);
+        const bool hybrid = Params().GetConsensus().hybrid_spends;
+        if (hybrid) {
+            // Keep the independent random wallet seed in the descriptor keystore.
+            master_key.key = seed_key;
+        } else {
+            master_key.SetSeed(seed_key);
+        }
 
         for (bool internal : {false, true}) {
             for (OutputType t : OUTPUT_TYPES) {
+                if (hybrid && t != OutputType::BECH32M) continue;
                 auto spk_manager = std::unique_ptr<DescriptorScriptPubKeyMan>(new DescriptorScriptPubKeyMan(*this));
                 if (IsCrypted()) {
                     if (IsLocked()) {

@@ -19,6 +19,7 @@
 #include <wallet/fees.h>
 #include <wallet/receive.h>
 #include <wallet/spend.h>
+#include <pq_key.h>
 #include <wallet/transaction.h>
 #include <wallet/wallet.h>
 
@@ -44,6 +45,11 @@ bool DummySignInput(const SigningProvider& provider, CMutableTransaction& tx, co
     // Fill in dummy signatures for fee calculation.
     const CScript& scriptPubKey = txout.scriptPubKey;
     SignatureData sigdata;
+    if (provider.HasHybrid(scriptPubKey)) {
+        sigdata.scriptWitness = pq::SpendWitness();
+        UpdateTransaction(tx, nIn, sigdata);
+        return true;
+    }
 
     if (!ProduceSignature(provider, use_max_sig ? DUMMY_MAXIMUM_SIGNATURE_CREATOR : DUMMY_SIGNATURE_CREATOR, scriptPubKey, sigdata)) {
         return false;
@@ -131,6 +137,11 @@ int CalculateMaximumSignedInputSize(const CTxOut& txout, const SigningProvider* 
     txn.vin.push_back(CTxIn(COutPoint()));
     if (!provider || !DummySignInput(*provider, txn, 0, txout, use_max_sig)) {
         return -1;
+    }
+    if (provider->HasHybrid(txout.scriptPubKey)) {
+        // The generic input helper counts only the script witness. Include the
+        // empty issuance proofs and peg stack for this explicit Elements input.
+        return GetVirtualTransactionSize(GetTransactionInputWeight(CTransaction(txn), 0) + 3, 0, 0);
     }
     return GetVirtualTransactionInputSize(CTransaction(txn));
 }
@@ -1074,8 +1085,9 @@ static bool CreateTransactionInternal(
     CTxOut change_prototype_txout(mapScriptChange.begin()->first, 0, mapScriptChange.begin()->second.second);
     // TODO CA: Set this for each change output
     coin_selection_params.change_output_size = GetSerializeSize(change_prototype_txout);
+    const bool hybrid_change = Params().GetConsensus().hybrid_spends && hybrid::IsProgram(change_prototype_txout.scriptPubKey);
     if (g_con_elementsmode) {
-        if (blind_details) {
+        if (blind_details && !hybrid_change) {
             change_prototype_txout.nAsset.vchCommitment.resize(33);
             change_prototype_txout.nValue.vchCommitment.resize(33);
             change_prototype_txout.nNonce.vchCommitment.resize(33);
@@ -1135,7 +1147,7 @@ static bool CreateTransactionInternal(
     // ELEMENTS: If we have blinded inputs but no blinded outputs (which, since the wallet
     //  makes an effort to not produce change, is a common case) then we need to add a
     //  dummy output.
-    bool may_need_blinded_dummy = !!blind_details;
+    bool may_need_blinded_dummy = blind_details && !hybrid_change;
     for (const auto& recipient : vecSend)
     {
         CTxOut txout(recipient.asset, recipient.nAmount, recipient.scriptPubKey);
@@ -1297,7 +1309,9 @@ static bool CreateTransactionInternal(
                 } else {
                     // Otherwise, we generated it from our own wallet, so get the
                     // blinding key from our own wallet.
-                    blind_pub = wallet.GetBlindingPubKey(itScript->second.second);
+                    if (!(Params().GetConsensus().hybrid_spends && hybrid::IsProgram(itScript->second.second))) {
+                        blind_pub = wallet.GetBlindingPubKey(itScript->second.second);
+                    }
                 }
             } else {
                 assert(asset == policyAsset);

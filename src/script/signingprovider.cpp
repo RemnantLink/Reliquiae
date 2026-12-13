@@ -67,6 +67,10 @@ bool FlatSigningProvider::GetTaprootSpendData(const XOnlyPubKey& output_key, Tap
 FlatSigningProvider Merge(const FlatSigningProvider& a, const FlatSigningProvider& b)
 {
     FlatSigningProvider ret;
+    ret.hybrid_keys = a.hybrid_keys;
+    for (const auto& [script, key] : b.hybrid_keys) {
+        if (key || !ret.HasHybrid(script)) ret.hybrid_keys[script] = key;
+    }
     ret.scripts = a.scripts;
     ret.scripts.insert(b.scripts.begin(), b.scripts.end());
     ret.pubkeys = a.pubkeys;

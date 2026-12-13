@@ -26,6 +26,9 @@ private:
     ExtPubKeyMap m_last_hardened_xpubs;
 
 public:
+    // Hardened pqh children cache only the 32-byte destination commitment.
+    std::map<uint32_t, uint256> hybrid_programs;
+
     /** Cache a parent xpub
      *
      * @param[in] key_exp_pos Position of the key expression within the descriptor

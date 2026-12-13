@@ -72,6 +72,7 @@ endif
 BITCOIN_TESTS =\
   test/hybrid_block_tests.cpp \
   test/hybrid_tests.cpp \
+  test/pq_wallet_tests.cpp \
   test/pq_transport_tests.cpp \
   test/pegin_witness_tests.cpp \
   test/addrman_tests.cpp \

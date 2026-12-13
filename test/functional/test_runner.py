@@ -99,6 +99,7 @@ BASE_SCRIPTS = [
     'feature_pq_auth.py',
     'feature_pq_blocksign.py',
     'feature_pq_spend.py',
+    'feature_pq_wallet.py',
     'feature_pq_transport.py',
     'feature_pq_transport.py --lookalike',
     'feature_connect_genesis_outputs.py --legacy-wallet',

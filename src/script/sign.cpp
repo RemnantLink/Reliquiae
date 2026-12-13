@@ -19,6 +19,7 @@
 #include <util/vector.h>
 
 #include <chainparams.h>
+#include <pq_key.h>
 
 typedef std::vector<unsigned char> valtype;
 
@@ -606,6 +607,7 @@ const BaseSignatureCreator& DUMMY_MAXIMUM_SIGNATURE_CREATOR = DummySignatureCrea
 
 bool IsSolvable(const SigningProvider& provider, const CScript& script)
 {
+    if (provider.HasHybrid(script)) return true;
     // This check is to make sure that the script we created can actually be solved for and signed by us
     // if we were to have the private keys. This is just to make sure that the script is valid and that,
     // if found in a transaction, we would still accept and relay that transaction. In particular,
@@ -651,6 +653,7 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
     const CTransaction txConst(mtx);
 
     PrecomputedTransactionData txdata{hash_genesis_block};
+    const bool enable_hybrid = Params().GetConsensus().hybrid_spends;
     std::vector<CTxOut> spent_outputs;
     for (unsigned int i = 0; i < mtx.vin.size(); ++i) {
         CTxIn& txin = mtx.vin[i];
@@ -663,7 +666,7 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         }
     }
     if (spent_outputs.size() == mtx.vin.size()) {
-        txdata.Init(txConst, std::move(spent_outputs), true);
+        txdata.Init(txConst, std::move(spent_outputs), true, enable_hybrid);
     }
 
     // Sign what we can, including pegin inputs:
@@ -687,13 +690,26 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         const CScript& prevPubKey = prevTxOut.scriptPubKey;
         const CConfidentialValue& amount = prevTxOut.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mtx, i, prevTxOut);
-        // Only sign SIGHASH_SINGLE if there's a corresponding output:
-        if (!fHashSingle || (i < mtx.vout.size())) {
-            ProduceSignature(*keystore, MutableTransactionSignatureCreator(&mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
+        unsigned int flags = STANDARD_SCRIPT_VERIFY_FLAGS;
+        if (enable_hybrid && hybrid::IsProgram(prevPubKey)) {
+            if (!txdata.m_hybrid_body || (nHashType != SIGHASH_DEFAULT && nHashType != SIGHASH_ALL)) {
+                input_errors[i] = Untranslated("Hybrid signing requires all spent outputs and ALL");
+                continue;
+            }
+            flags |= SCRIPT_VERIFY_HYBRID;
+            // Another descriptor manager may already have signed this input.
+            if (const auto* key = keystore->GetHybridKey(prevPubKey)) {
+                txin.scriptSig.clear();
+                mtx.witness.vtxinwit[i].scriptWitness = pq::SpendWitness(key, hybrid::SignatureHash(txdata, i));
+            }
+        } else {
+            SignatureData sigdata = DataFromTransaction(mtx, i, prevTxOut);
+            // Only sign SIGHASH_SINGLE if there's a corresponding output:
+            if (!fHashSingle || (i < mtx.vout.size())) {
+                ProduceSignature(*keystore, MutableTransactionSignatureCreator(&mtx, i, amount, &txdata, nHashType), prevPubKey, sigdata);
+            }
+            UpdateTransaction(mtx, i, sigdata);
         }
-
-        UpdateTransaction(mtx, i, sigdata); // ELEMENTS: is UpdateInput in Core
 
         // amount must be specified for valid segwit signature
         if (amount.IsExplicit() && amount.GetAmount() == MAX_MONEY && !mtx.witness.vtxinwit[i].scriptWitness.IsNull()) {
@@ -702,7 +718,7 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         }
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, &inWitness.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
+        if (!VerifyScript(txin.scriptSig, prevPubKey, &inWitness.scriptWitness, flags, TransactionSignatureChecker(&txConst, i, amount, txdata, MissingDataBehavior::FAIL), &serror)) {
             if (serror == SCRIPT_ERR_INVALID_STACK_OPERATION) {
                 // Unable to sign input and verification failed (possible attempt to partially sign).
                 input_errors[i] = Untranslated("Unable to sign input, invalid stack size (possibly missing key)");
