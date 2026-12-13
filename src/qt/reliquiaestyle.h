@@ -12,6 +12,7 @@ class QHBoxLayout;
 class QLabel;
 class QVBoxLayout;
 class QMenuBar;
+class QPushButton;
 class QToolButton;
 
 namespace Reliquiae {
@@ -45,9 +46,12 @@ QFrame* addressBox(QLabel* address, const QString& caption);
 QColor line();
 QColor tint(bool incoming);
 
-enum class Symbol { Shield, Eye, People, Pen, Overview, Send, Receive, Transactions, Flask, Network, Block, Synced, Clock, Connections, Locked, Open };
+enum class Symbol { Shield, Eye, People, Pen, Overview, Send, Receive, Transactions, Flask, Network, Block, Synced, Clock, Connections, Locked, Open, Folder, Warning, Info };
 QIcon icon(Symbol symbol, const QColor& color = {});
 
+QVBoxLayout* dialogSheet(QDialog* dialog, const QString& heading, Symbol symbol, int minimum_height);
+QHBoxLayout* sheetHeading(const QString& heading, Symbol symbol, QPushButton*& close);
+QFrame* notice(const QString& message, bool warning = false);
 QWidget* header(bool node, QMenuBar* menu = nullptr);
 
 class Status : public QFrame

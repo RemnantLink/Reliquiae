@@ -54,7 +54,7 @@ Q_SIGNALS:
     void requestCheck();
 
 public Q_SLOTS:
-    void setStatus(int status, const QString &message, quint64 bytesAvailable);
+    void setStatus(const QString& path, int status, const QString &message, quint64 bytesAvailable);
 
 private Q_SLOTS:
     void on_dataDirectory_textChanged(const QString &arg1);
@@ -75,6 +75,9 @@ private:
     uint64_t m_bytes_available{0};
     int64_t m_prune_target_gb;
 
+    bool m_prune_chosen{false};
+    bool m_space_known{false};
+    void setupWelcome();
     void startThread();
     void checkPath(const QString &dataDir);
     QString getPathToCheck();

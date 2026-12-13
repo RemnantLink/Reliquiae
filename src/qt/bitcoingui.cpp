@@ -1115,7 +1115,14 @@ void BitcoinGUI::openOptionsDialogWithTab(OptionsDialog::Tab tab)
     if (!clientModel || !clientModel->getOptionsModel())
         return;
 
-    auto dlg = new OptionsDialog(this, enableWallet);
+    bool hybrid{false}, external_signer{false};
+#ifdef ENABLE_WALLET
+    if (auto* wallet = walletFrame ? walletFrame->currentWalletModel() : nullptr) {
+        hybrid = wallet->wallet().hybridEnabled();
+        external_signer = wallet->wallet().hasExternalSigner();
+    }
+#endif
+    auto dlg = new OptionsDialog(this, enableWallet, hybrid, external_signer);
     connect(dlg, &OptionsDialog::quitOnReset, this, &BitcoinGUI::quitRequested);
     dlg->setCurrentTab(tab);
     dlg->setModel(clientModel->getOptionsModel());

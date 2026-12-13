@@ -8,6 +8,9 @@
 #include <QDialog>
 #include <QValidator>
 
+class QCheckBox;
+class QLabel;
+class QValueComboBox;
 class OptionsModel;
 class QValidatedLineEdit;
 
@@ -37,13 +40,14 @@ class OptionsDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit OptionsDialog(QWidget *parent, bool enableWallet);
+    explicit OptionsDialog(QWidget *parent, bool enableWallet, bool hybrid = false, bool external_signer = false);
     ~OptionsDialog();
 
     enum Tab {
         TAB_MAIN,
         TAB_NETWORK,
         TAB_WALLET,
+        TAB_DISPLAY,
     };
 
     void setModel(OptionsModel *model);
@@ -72,6 +76,12 @@ Q_SIGNALS:
     void quitOnReset();
 
 private:
+    void setupOptions(bool hybrid, bool external_signer);
+    QCheckBox* m_require_auth{nullptr};
+    QLabel* m_peer_policy{nullptr};
+    bool m_restart_pending{false};
+    ProxyAddressValidator* m_proxy_validator;
+    QValueComboBox* m_address_font{nullptr};
     Ui::OptionsDialog *ui;
     OptionsModel *model;
     QDataWidgetMapper *mapper;

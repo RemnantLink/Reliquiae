@@ -131,6 +131,11 @@ void SendCoinsEntry::setModel(WalletModel *_model)
     this->model = _model;
 
     if (_model && _model->getOptionsModel()) {
+        if (Reliquiae::active()) {
+            auto set_font = [this](bool embedded) { ui->payTo->setFont(GUIUtil::fixedPitchFont(embedded)); };
+            set_font(_model->getOptionsModel()->getUseEmbeddedMonospacedFont());
+            connect(_model->getOptionsModel(), &OptionsModel::useEmbeddedMonospacedFontChanged, this, set_font);
+        }
         connect(_model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &SendCoinsEntry::updateDisplayUnit);
         connect(_model, &WalletModel::assetTypesChanged, this, &SendCoinsEntry::updateAssetTypes);
     }

@@ -21,6 +21,8 @@
 #include <validation.h>
 
 #include <QFileDialog>
+#include <QPushButton>
+#include <QScreen>
 #include <QSettings>
 #include <QMessageBox>
 
@@ -52,7 +54,7 @@ public Q_SLOTS:
     void check();
 
 Q_SIGNALS:
-    void reply(int status, const QString &message, quint64 available);
+    void reply(const QString& path, int status, const QString &message, quint64 available);
 
 private:
     Intro *intro;
@@ -73,23 +75,18 @@ void FreespaceChecker::check()
     int replyStatus = ST_OK;
     QString replyMessage = tr("A new data directory will be created.");
 
-    /* Find first parent that exists, so that fs::space does not fail */
-    fs::path parentDir = dataDir;
-    fs::path parentDirOld = fs::path();
-    while(parentDir.has_parent_path() && !fs::exists(parentDir))
-    {
-        parentDir = parentDir.parent_path();
-
-        /* Check if we make any progress, break if not to prevent an infinite loop here */
-        if (parentDirOld == parentDir)
-            break;
-
-        parentDirOld = parentDir;
-    }
-
     try {
+        // Check the nearest existing parent, including permission errors.
+        fs::path parentDir = dataDir;
+        while (parentDir.has_parent_path() && !fs::exists(parentDir)) {
+            if (parentDir.parent_path() == parentDir) break;
+            parentDir = parentDir.parent_path();
+        }
         freeBytesAvailable = fs::space(parentDir).available;
-        if(fs::exists(dataDir))
+        if (Params().NetworkIDString() == CBaseChainParams::PQTEST && !CheckDiskSpace(parentDir)) {
+            replyStatus = ST_ERROR;
+            replyMessage = tr("There is too little free space to start the node.");
+        } else if (fs::exists(dataDir))
         {
             if(fs::is_directory(dataDir))
             {
@@ -107,7 +104,7 @@ void FreespaceChecker::check()
         replyStatus = ST_ERROR;
         replyMessage = tr("Cannot create data directory here.");
     }
-    Q_EMIT reply(replyStatus, replyMessage, freeBytesAvailable);
+    Q_EMIT reply(dataDirStr, replyStatus, replyMessage, freeBytesAvailable);
 }
 
 namespace {
@@ -132,7 +129,7 @@ Intro::Intro(QWidget *parent, int64_t blockchain_size_gb, int64_t chain_state_si
     ui->setupUi(this);
     const bool pq = Params().NetworkIDString() == CBaseChainParams::PQTEST;
     const QString product = pq ? "Reliquiae" : PACKAGE_NAME;
-    if (pq) setWindowTitle(Reliquiae::title(tr("Welcome to Reliquiae")));
+
     ui->welcomeLabel->setText(ui->welcomeLabel->text().arg(product));
     ui->storageLabel->setText(ui->storageLabel->text().arg(product));
 
@@ -144,12 +141,14 @@ Intro::Intro(QWidget *parent, int64_t blockchain_size_gb, int64_t chain_state_si
     );
     ui->lblExplanation2->setText(ui->lblExplanation2->text().arg(product));
 
+    if (pq) setupWelcome();
     const int min_prune_target_GB = std::ceil(MIN_DISK_SPACE_FOR_BLOCK_FILES / 1e9);
     ui->pruneGB->setRange(min_prune_target_GB, std::numeric_limits<int>::max());
     if (gArgs.GetIntArg("-prune", 0) > 1) { // -prune=1 means enabled, above that it's a size in MiB
         ui->prune->setChecked(true);
         ui->prune->setEnabled(false);
     }
+    if (pq && gArgs.IsArgSet("-prune")) ui->prune->setEnabled(false);
     ui->pruneGB->setValue(m_prune_target_gb);
     ui->pruneGB->setToolTip(ui->prune->toolTip());
     ui->lblPruneSuffix->setToolTip(ui->prune->toolTip());
@@ -166,6 +165,63 @@ Intro::Intro(QWidget *parent, int64_t blockchain_size_gb, int64_t chain_state_si
     });
 
     startThread();
+}
+
+void Intro::setupWelcome()
+{
+    delete ui->verticalLayout;
+    for (auto* text : {ui->welcomeLabel, ui->sizeWarningLabel, ui->lblExplanation1, ui->lblExplanation2, ui->lblPruneSuffix}) text->hide();
+    auto* body = Reliquiae::dialogSheet(this, tr("Welcome to Reliquiae"), Reliquiae::Symbol::Folder, 586);
+    resize(QSize(1024, 700).boundedTo(qApp->primaryScreen()->availableSize()));
+    ui->storageLabel->setText(tr("Choose where to store the wallet and blockchain for this test network."));
+    body->addWidget(ui->storageLabel);
+    body->addWidget(Reliquiae::label(tr("Data directory"), "heading"));
+    body->addWidget(ui->dataDirDefault);
+    ui->dataDirCustom->setText(tr("Use a custom directory"));
+    body->addWidget(ui->dataDirCustom);
+    auto* path = new QHBoxLayout;
+    ui->dataDirectory->setAccessibleName(tr("Data directory"));
+    ui->dataDirectory->setFont(GUIUtil::fixedPitchFont(true));
+    ui->ellipsisButton->setMaximumWidth(QWIDGETSIZE_MAX);
+    ui->ellipsisButton->setText(tr("&Browse…"));
+    ui->ellipsisButton->setIcon(Reliquiae::icon(Reliquiae::Symbol::Folder));
+    path->addWidget(ui->dataDirectory, 1);
+    path->addWidget(ui->ellipsisButton);
+    body->addLayout(path);
+    ui->freeSpace->setProperty("muted", true);
+    body->addWidget(ui->freeSpace);
+    body->addWidget(ui->errorMessage);
+    ui->errorMessage->hide();
+
+    auto* panel = new QFrame;
+    panel->setObjectName("prunePanel");
+    auto* pruning = new QVBoxLayout(panel);
+    pruning->setContentsMargins(16, 16, 16, 16);
+    pruning->setSpacing(12);
+    auto* row = new QHBoxLayout;
+    ui->prune->setText(tr("&Prune old blocks to a target of"));
+    ui->pruneGB->setSuffix({});
+    ui->pruneGB->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    ui->pruneGB->setFixedWidth(106);
+    ui->pruneGB->setAccessibleName(tr("Pruning target in GB"));
+    row->addWidget(ui->prune);
+    row->addWidget(ui->pruneGB);
+    row->addWidget(new QLabel(tr("GB")));
+    row->addStretch();
+    pruning->addLayout(row);
+    ui->lblExplanation3->setText(tr("Pruning saves disk space. Restoring older wallet history may require downloading the chain again."));
+    pruning->addWidget(ui->lblExplanation3);
+    if (gArgs.IsArgSet("-prune")) {
+        pruning->addWidget(Reliquiae::label(tr("Startup option -prune=%1 takes precedence.").arg(gArgs.GetIntArg("-prune", 0)), "muted"));
+    }
+    connect(ui->prune, &QCheckBox::clicked, this, [this] { m_prune_chosen = true; });
+    body->addWidget(panel);
+    body->addWidget(Reliquiae::divider());
+    auto* next = ui->buttonBox->button(QDialogButtonBox::Ok);
+    next->setText(tr("&Continue"));
+    next->setProperty("primary", true);
+    next->setEnabled(false);
+    body->addWidget(ui->buttonBox);
 }
 
 Intro::~Intro()
@@ -272,8 +328,12 @@ bool Intro::showIfNeeded(bool& did_show_intro, int64_t& prune_MiB)
     return true;
 }
 
-void Intro::setStatus(int status, const QString &message, quint64 bytesAvailable)
+void Intro::setStatus(const QString& path, int status, const QString &message, quint64 bytesAvailable)
 {
+    if (path != getDataDirectory()) return;
+    const bool pq = Params().NetworkIDString() == CBaseChainParams::PQTEST;
+    m_space_known = status == FreespaceChecker::ST_OK;
+    if (pq) ui->errorMessage->setVisible(!m_space_known);
     switch(status)
     {
     case FreespaceChecker::ST_OK:
@@ -282,7 +342,7 @@ void Intro::setStatus(int status, const QString &message, quint64 bytesAvailable
         break;
     case FreespaceChecker::ST_ERROR:
         ui->errorMessage->setText(tr("Error") + ": " + message);
-        ui->errorMessage->setStyleSheet("QLabel { color: #800000 }");
+        if (!pq) ui->errorMessage->setStyleSheet("QLabel { color: #800000 }");
         break;
     }
     /* Indicate number of bytes available */
@@ -291,7 +351,7 @@ void Intro::setStatus(int status, const QString &message, quint64 bytesAvailable
         ui->freeSpace->setText("");
     } else {
         m_bytes_available = bytesAvailable;
-        if (ui->prune->isEnabled()) {
+        if (ui->prune->isEnabled() && !m_prune_chosen) {
             ui->prune->setChecked(m_bytes_available < (m_blockchain_size_gb + m_chain_state_size_gb + 10) * GB_BYTES);
         }
         UpdateFreeSpaceLabel();
@@ -302,6 +362,23 @@ void Intro::setStatus(int status, const QString &message, quint64 bytesAvailable
 
 void Intro::UpdateFreeSpaceLabel()
 {
+    if (!m_space_known) return;
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
+        // The small test chain has no published full-chain size estimate.
+        auto target = m_required_space_gb;
+        QString estimate = tr("Storage grows as blocks arrive");
+        if (target > 0) {
+            estimate = tr("About %1 GB needed").arg(target);
+        } else if (ui->prune->isChecked()) {
+            target = m_prune_target_gb;
+            estimate = tr("%1 GB block target plus chain state").arg(target);
+        }
+        const auto available = m_bytes_available / GB_BYTES;
+        ui->freeSpace->setText(tr("%1 GB available · %2 · reliquiae-pqtest").arg(available).arg(estimate));
+        ui->freeSpace->setStyleSheet(available < target ?
+            QString("color: %1").arg(Reliquiae::attention().name()) : QString{});
+        return;
+    }
     QString freeString = tr("%1 GB of space available").arg(m_bytes_available / GB_BYTES);
     if (m_bytes_available < m_required_space_gb * GB_BYTES) {
         freeString += " " + tr("(of %1 GB needed)").arg(m_required_space_gb);
@@ -319,6 +396,9 @@ void Intro::on_dataDirectory_textChanged(const QString &dataDirStr)
 {
     /* Disable OK button until check result comes in */
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
+    m_space_known = false;
+    ui->freeSpace->clear();
+    ui->errorMessage->clear();
     checkPath(dataDirStr);
 }
 
@@ -384,6 +464,10 @@ void Intro::UpdatePruneLabels(bool prune_checked)
         m_required_space_gb = m_prune_target_gb + m_chain_state_size_gb;
         storageRequiresMsg = tr("Approximately %1 GB of data will be stored in this directory.");
     }
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST) {
+        ui->pruneGB->setEnabled(prune_checked && ui->prune->isEnabled());
+        return;
+    }
     ui->lblExplanation3->setVisible(prune_checked);
     ui->pruneGB->setEnabled(prune_checked);
     static constexpr uint64_t nPowTargetSpacing = 10 * 60;  // from chainparams, which we don't have at this stage
@@ -393,7 +477,7 @@ void Intro::UpdatePruneLabels(bool prune_checked)
         //: Explanatory text on the capability of the current prune target.
         tr("(sufficient to restore backups %n day(s) old)", "", expected_backup_days));
     ui->sizeWarningLabel->setText(
-        (Params().NetworkIDString() == CBaseChainParams::PQTEST ? tr("Reliquiae will download and store the test blockchain.") : tr("%1 will download and store a copy of the Bitcoin block chain.").arg(PACKAGE_NAME)) + " " +
+        tr("%1 will download and store a copy of the Bitcoin block chain.").arg(PACKAGE_NAME) + " " +
         storageRequiresMsg.arg(m_required_space_gb) + " " +
         tr("The wallet will also be stored in this directory.")
     );

@@ -12,6 +12,7 @@
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
 #include <qt/walletmodel.h>
+#include <qt/reliquiaestyle.h>
 
 #include <support/allocators/secure.h>
 
@@ -63,13 +64,72 @@ AskPassphraseDialog::AskPassphraseDialog(Mode _mode, QWidget *parent, SecureStri
             ui->warningLabel->setText(tr("Enter the old passphrase and new passphrase for the wallet."));
             break;
     }
+    if (Reliquiae::active()) setupPassphraseSheet();
     textChanged();
-    connect(ui->toggleShowPasswordButton, &QPushButton::toggled, this, &AskPassphraseDialog::toggleShowPassword);
+    connect(ui->toggleShowPasswordButton, &QCheckBox::toggled, this, &AskPassphraseDialog::toggleShowPassword);
     connect(ui->passEdit1, &QLineEdit::textChanged, this, &AskPassphraseDialog::textChanged);
     connect(ui->passEdit2, &QLineEdit::textChanged, this, &AskPassphraseDialog::textChanged);
     connect(ui->passEdit3, &QLineEdit::textChanged, this, &AskPassphraseDialog::textChanged);
 
     GUIUtil::handleCloseWindowShortcut(this);
+}
+
+void AskPassphraseDialog::setupPassphraseSheet()
+{
+    delete ui->verticalLayout;
+    const auto heading = mode == Encrypt ? tr("Encrypt wallet") : mode == Unlock ? tr("Unlock wallet") : tr("Change passphrase");
+    setMinimumWidth(630);
+    const auto symbol = mode == Unlock ? Reliquiae::Symbol::Open : Reliquiae::Symbol::Locked;
+    auto* body = Reliquiae::dialogSheet(this, heading, symbol, mode == Encrypt ? 522 : 300);
+    ui->warningLabel->setTextFormat(Qt::PlainText);
+    if (mode == Encrypt) ui->warningLabel->setText(tr("Set a passphrase for this wallet. You’ll need it to sign payments."));
+    body->addWidget(ui->warningLabel);
+    auto* fields = new QGridLayout;
+    fields->setColumnMinimumWidth(0, 150);
+    fields->setSpacing(18);
+    auto add = [fields](int row, QLabel* caption, QLineEdit* edit, const QString& text) {
+        caption->setText(text);
+        caption->setBuddy(edit);
+        edit->setAccessibleName(text);
+        fields->addWidget(caption, row, 0);
+        fields->addWidget(edit, row, 1);
+    };
+    add(0, ui->passLabel1, ui->passEdit1, mode == Unlock ? tr("Passphrase") : tr("Current passphrase"));
+    add(1, ui->passLabel2, ui->passEdit2, tr("New passphrase"));
+    add(2, ui->passLabel3, ui->passEdit3, tr("Repeat passphrase"));
+    ui->passEdit2->setPlaceholderText(tr("Use a long, unique passphrase"));
+    body->addLayout(fields);
+    auto* reveal = new QHBoxLayout;
+    reveal->addWidget(ui->toggleShowPasswordButton);
+    reveal->addStretch();
+    m_mismatch = Reliquiae::label(tr("Passphrases do not match."));
+    m_mismatch->setObjectName("passMismatch");
+    m_mismatch->hide();
+    reveal->addWidget(m_mismatch);
+    reveal->addWidget(ui->capsLabel);
+    body->addLayout(reveal);
+    if (mode != Unlock) {
+        body->addWidget(Reliquiae::notice(tr("If you lose the passphrase, you can lose access to this wallet. Keep it in a safe place."), true));
+        QString guidance;
+        if (mode == ChangePass) {
+            guidance = tr("Make a new backup. Older backups still use the old passphrase.");
+        } else if (m_passphrase_out) {
+            guidance = tr("Back up the wallet after creating it.");
+        } else {
+            guidance = tr("Encryption creates new keys for future addresses. Make a new backup after encryption. Protect old backups separately.");
+        }
+        auto* backup = Reliquiae::label(guidance + " " + tr("The node identity file stays unencrypted."));
+        backup->setObjectName("backupGuidance");
+        backup->setWordWrap(true);
+        body->addWidget(backup);
+    }
+    body->addWidget(Reliquiae::divider());
+    auto* submit = ui->buttonBox->button(QDialogButtonBox::Ok);
+    submit->setText(heading);
+    submit->setProperty("primary", true);
+    body->addWidget(ui->buttonBox);
+    (mode == Encrypt ? ui->passEdit2 : ui->passEdit1)->setFocus();
+    connect(this, &QDialog::rejected, this, &AskPassphraseDialog::secureClearPassFields);
 }
 
 AskPassphraseDialog::~AskPassphraseDialog()
@@ -81,12 +141,16 @@ AskPassphraseDialog::~AskPassphraseDialog()
 void AskPassphraseDialog::setModel(WalletModel *_model)
 {
     this->model = _model;
+    if (model && Reliquiae::active()) {
+        if (mode == Encrypt) ui->warningLabel->setText(tr("Set a passphrase for %1. You’ll need it to sign payments.").arg(model->getDisplayName()));
+        if (mode == Unlock) ui->warningLabel->setText(tr("Enter the passphrase for %1 to unlock the wallet.").arg(model->getDisplayName()));
+    }
 }
 
 void AskPassphraseDialog::accept()
 {
     SecureString oldpass, newpass1, newpass2;
-    if (!model && mode != Encrypt)
+    if (!model && !(mode == Encrypt && m_passphrase_out))
         return;
     oldpass.reserve(MAX_PASSPHRASE_SIZE);
     newpass1.reserve(MAX_PASSPHRASE_SIZE);
@@ -108,6 +172,7 @@ void AskPassphraseDialog::accept()
             break;
         }
         QMessageBox::StandardButton retval = QMessageBox::question(this, tr("Confirm wallet encryption"),
+                 Reliquiae::active() ? tr("Encrypt this wallet? If you forget the passphrase, there is no way to reset it.") :
                  tr("Warning: If you encrypt your wallet and lose your passphrase, you will <b>LOSE ALL OF YOUR BITCOINS</b>!") + "<br><br>" + tr("Are you sure you wish to encrypt your wallet?"),
                  QMessageBox::Yes|QMessageBox::Cancel,
                  QMessageBox::Cancel);
@@ -119,14 +184,18 @@ void AskPassphraseDialog::accept()
                 "your bitcoins from being stolen by malware infecting your computer.");
                 if (m_passphrase_out) {
                     m_passphrase_out->assign(newpass1);
-                    QMessageBox::warning(this, tr("Wallet to be encrypted"),
+                    if (!Reliquiae::active()) QMessageBox::warning(this, tr("Wallet to be encrypted"),
                                          "<qt>" +
                                          tr("Your wallet is about to be encrypted. ") + encryption_reminder +
                                          "</b></qt>");
                 } else {
                     assert(model != nullptr);
                     if (model->setWalletEncrypted(newpass1)) {
-                        QMessageBox::warning(this, tr("Wallet encrypted"),
+                        if (Reliquiae::active()) {
+                            QMessageBox::information(this, tr("Wallet encrypted"),
+                                tr("Your wallet is encrypted and locked. Choose File → Backup Wallet now to save the new keys. Keep earlier backups safe. They can still spend funds sent to old addresses."));
+                        } else {
+                            QMessageBox::warning(this, tr("Wallet encrypted"),
                                              "<qt>" +
                                              tr("Your wallet is now encrypted. ") + encryption_reminder +
                                              "<br><br><b>" +
@@ -135,9 +204,11 @@ void AskPassphraseDialog::accept()
                                              "For security reasons, previous backups of the unencrypted wallet file "
                                              "will become useless as soon as you start using the new, encrypted wallet.") +
                                              "</b></qt>");
+                        }
                     } else {
                         QMessageBox::critical(this, tr("Wallet encryption failed"),
                                              tr("Wallet encryption failed due to an internal error. Your wallet was not encrypted."));
+                        return;
                     }
                 }
                 QDialog::accept(); // Success
@@ -205,6 +276,11 @@ void AskPassphraseDialog::textChanged()
         acceptable = !ui->passEdit1->text().isEmpty() && !ui->passEdit2->text().isEmpty() && !ui->passEdit3->text().isEmpty();
         break;
     }
+    if (m_mismatch && mode != Unlock) {
+        const bool mismatch = !ui->passEdit3->text().isEmpty() && ui->passEdit2->text() != ui->passEdit3->text();
+        m_mismatch->setVisible(mismatch);
+        acceptable &= !mismatch;
+    }
     ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(acceptable);
 }
 
@@ -222,12 +298,11 @@ bool AskPassphraseDialog::event(QEvent *event)
             ui->capsLabel->clear();
         }
     }
-    return QWidget::event(event);
+    return QDialog::event(event);
 }
 
 void AskPassphraseDialog::toggleShowPassword(bool show)
 {
-    ui->toggleShowPasswordButton->setDown(show);
     const auto mode = show ? QLineEdit::Normal : QLineEdit::Password;
     ui->passEdit1->setEchoMode(mode);
     ui->passEdit2->setEchoMode(mode);
@@ -269,6 +344,7 @@ static void SecureClearQLineEdit(QLineEdit* edit)
 
 void AskPassphraseDialog::secureClearPassFields()
 {
+    ui->toggleShowPasswordButton->setChecked(false);
     SecureClearQLineEdit(ui->passEdit1);
     SecureClearQLineEdit(ui->passEdit2);
     SecureClearQLineEdit(ui->passEdit3);

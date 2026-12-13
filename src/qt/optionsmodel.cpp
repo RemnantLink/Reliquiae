@@ -12,6 +12,7 @@
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
 
+#include <chainparams.h>
 #include <interfaces/node.h>
 #include <mapport.h>
 #include <net.h>
@@ -47,6 +48,8 @@ void OptionsModel::Init(bool resetSettings)
         Reset();
 
     checkAndMigrate();
+    strOverriddenByCommandLine.clear();
+    m_pqtest = Params().NetworkIDString() == CBaseChainParams::PQTEST;
 
     QSettings settings;
 
@@ -81,7 +84,7 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("fCoinControlFeatures"))
         settings.setValue("fCoinControlFeatures", false);
-    fCoinControlFeatures = false;
+    fCoinControlFeatures = m_pqtest && settings.value("fCoinControlFeatures").toBool();
 
     if (!settings.contains("enable_psbt_controls")) {
         settings.setValue("enable_psbt_controls", false);
@@ -136,7 +139,15 @@ void OptionsModel::Init(bool resetSettings)
     m_sub_fee_from_amount = settings.value("SubFeeFromAmount", false).toBool();
 #endif
 
-    // Network
+    // Network. The node builds its authentication policy once at startup.
+    // Never copy an override (especially a member requirement) into preferences.
+    m_member = m_pqtest && gArgs.IsArgSet("-pqmember");
+    m_auth_override = m_pqtest && gArgs.IsArgSet("-pqrequireauth");
+    if (m_member) addOverriddenOption("-pqmember");
+    if (m_auth_override) addOverriddenOption("-pqrequireauth");
+    if (m_pqtest && !peerAuthForced()) {
+        gArgs.SoftSetBoolArg("-pqrequireauth", settings.value("pqrequireauth", false).toBool());
+    }
     if (!settings.contains("fUseUPnP"))
         settings.setValue("fUseUPnP", DEFAULT_UPNP);
     if (!gArgs.SoftSetBoolArg("-upnp", settings.value("fUseUPnP").toBool()))
@@ -378,6 +389,10 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
             return settings.value("nDatabaseCache");
         case ThreadsScriptVerif:
             return settings.value("nThreadsScriptVerif");
+        case RequirePeerAuth:
+            if (!m_pqtest) return {};
+            if (peerAuthForced()) return m_member || gArgs.GetBoolArg("-pqrequireauth", false);
+            return settings.value("pqrequireauth", false);
         case Listen:
             return settings.value("fListen");
         case Server:
@@ -542,6 +557,13 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
         case ThreadsScriptVerif:
             if (settings.value("nThreadsScriptVerif") != value) {
                 settings.setValue("nThreadsScriptVerif", value);
+                setRestartRequired(true);
+            }
+            break;
+        case RequirePeerAuth:
+            if (!m_pqtest || peerAuthForced()) return false;
+            if (settings.value("pqrequireauth", false).toBool() != value.toBool()) {
+                settings.setValue("pqrequireauth", value.toBool());
                 setRestartRequired(true);
             }
             break;

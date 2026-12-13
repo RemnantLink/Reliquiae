@@ -70,6 +70,7 @@ public:
         Listen,                 // bool
         Server,                 // bool
         EnablePSBTControls,     // bool
+        RequirePeerAuth,        // bool, pqtest only
         OptionIDRowCount,
     };
 
@@ -83,6 +84,8 @@ public:
     void setDisplayUnit(const QVariant &value);
 
     /* Explicit getters */
+    bool peerAuthForced() const { return m_auth_override || m_member; }
+    bool isFederationMember() const { return m_member; }
     bool getShowTrayIcon() const { return m_show_tray_icon; }
     bool getMinimizeToTray() const { return fMinimizeToTray; }
     bool getMinimizeOnClose() const { return fMinimizeOnClose; }
@@ -107,6 +110,9 @@ public:
 
 private:
     interfaces::Node* m_node = nullptr;
+    bool m_pqtest{false};
+    bool m_auth_override{false};
+    bool m_member{false};
     /* Qt-only settings */
     bool m_show_tray_icon;
     bool fMinimizeToTray;

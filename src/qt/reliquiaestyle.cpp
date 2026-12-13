@@ -2,6 +2,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <qt/reliquiaestyle.h>
+#include <qt/guiutil.h>
 
 #include <config/bitcoin-config.h>
 
@@ -209,6 +210,19 @@ QPixmap draw(Symbol symbol, const QColor& color)
     p.scale(2, 2);
     p.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     switch (symbol) {
+    case Symbol::Folder:
+        p.drawPolygon(QPolygon({{2, 5}, {9, 5}, {12, 8}, {22, 8}, {22, 20}, {2, 20}}));
+        break;
+    case Symbol::Warning:
+        p.drawPolygon(QPolygon({{12, 2}, {23, 21}, {1, 21}}));
+        p.drawLine(12, 9, 12, 14);
+        p.drawPoint(12, 17);
+        break;
+    case Symbol::Info:
+        p.drawEllipse(2, 2, 20, 20);
+        p.drawPoint(12, 7);
+        p.drawLine(12, 10, 12, 17);
+        break;
     case Symbol::Shield:
         p.drawPolygon(QPolygon({{12, 2}, {21, 6}, {20, 15}, {17, 19}, {12, 22}, {7, 19}, {4, 15}, {3, 6}}));
         p.drawPolyline(QPolygon({{8, 12}, {11, 15}, {16, 9}}));
@@ -333,25 +347,34 @@ QString title(const QString& text)
     return (text.isEmpty() ? QString("Reliquiae") : text) + " · " + SUFFIX;
 }
 
+static QFont interfaceFont()
+{
+    QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+    if (QFontInfo(font).pixelSize() <= 17) font.setPointSizeF(15.0 * 72 / qApp->primaryScreen()->logicalDotsPerInch());
+    return font;
+}
+
 void install()
 {
     qApp->installEventFilter(new WindowFilter(qApp));
-    QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
-    if (QFontInfo(font).pixelSize() <= 17) font.setPointSizeF(15.0 * 72 / qApp->primaryScreen()->logicalDotsPerInch());
-    qApp->setFont(font);
+    qApp->setFont(interfaceFont());
     // Keep Qt's system palette intact so Cocoa can notify us about appearance changes.
     QObject::connect(qApp, &QGuiApplication::paletteChanged, qApp, [] { applyAppearance(); }, Qt::QueuedConnection);
     applyAppearance();
 }
 
-void applyAppearance()
+static const Colors* theme(QString choice)
 {
-    QString choice = QSettings().value("appearance", "system").toString();
     if (qApp->platformName() == "offscreen" && !qEnvironmentVariableIsEmpty("RELIQUIAE_QT_THEME")) {
         choice = qEnvironmentVariable("RELIQUIAE_QT_THEME");
     }
     const bool dark = choice == "dark" || (choice == "system" && qApp->palette().window().color().lightness() < 128);
-    colors = dark ? &DARK : &LIGHT;
+    return dark ? &DARK : &LIGHT;
+}
+
+void applyAppearance()
+{
+    colors = theme(QSettings().value("appearance", "system").toString());
     qApp->setStyleSheet(sheet(*colors));
     const auto palette = paletteFor(*colors);
     for (auto* widget : qApp->allWidgets()) {
@@ -410,41 +433,100 @@ QHBoxLayout* pageHeading(QWidget* page, const QString& heading)
     return row;
 }
 
-QVBoxLayout* paymentSheet(QDialog* dialog, const QString& heading, bool receive)
+QHBoxLayout* sheetHeading(const QString& heading, Symbol symbol, QPushButton*& close)
 {
-    dialog->setWindowTitle(title(heading));
-    dialog->setWindowModality(Qt::WindowModal);
-    dialog->setWindowFlag(Qt::FramelessWindowHint);
-    dialog->setAttribute(Qt::WA_TranslucentBackground);
-    auto* root = new QVBoxLayout(dialog);
-    root->setContentsMargins(0, 0, 0, 0);
-    auto* card = new QFrame;
-    card->setObjectName("paymentSheet");
-    root->addWidget(card);
-    auto* body = new QVBoxLayout(card);
-    body->setContentsMargins(26, 26, 26, 26);
-    body->setSpacing(20);
-    card->setMinimumSize(630, receive ? 518 : 576);
     auto* row = new QHBoxLayout;
     row->setSpacing(10);
     auto* arrow = new QLabel;
-    arrow->setPixmap(icon(dialog->objectName() == "transactionDetail" ? Symbol::Transactions : receive ? Symbol::Receive : Symbol::Send, accent()).pixmap(22));
+    arrow->setPixmap(icon(symbol, accent()).pixmap(22));
     arrow->setFixedWidth(22);
     row->addWidget(arrow);
     row->addWidget(label(heading, "dialogTitle"), 1);
-    auto* close = new QPushButton("×");
+    close = new QPushButton("×");
     close->setProperty("flat", true);
     close->setAccessibleName(QObject::tr("Close"));
     close->setAutoDefault(false);
-    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     row->addWidget(close);
-    body->addLayout(row);
+    return row;
+}
+
+QFrame* notice(const QString& message, bool warning)
+{
+    auto* box = new QFrame;
+    box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    box->setProperty(warning ? "warning" : "information", true);
+    auto* row = new QHBoxLayout(box);
+    row->setContentsMargins(16, 16, 16, 16);
+    row->setSpacing(10);
+    auto* mark = new QLabel;
+    mark->setPixmap(icon(warning ? Symbol::Warning : Symbol::Info, warning ? attention() : accent()).pixmap(18));
+    row->addWidget(mark, 0, Qt::AlignTop);
+    auto* text = label(message);
+    text->setObjectName("noticeText");
+    text->setWordWrap(true);
+    row->addWidget(text, 1);
+    return box;
+}
+
+QVBoxLayout* paymentSheet(QDialog* dialog, const QString& heading, bool receive)
+{
+    const auto symbol = dialog->objectName() == "transactionDetail" ? Symbol::Transactions : receive ? Symbol::Receive : Symbol::Send;
+    return dialogSheet(dialog, heading, symbol, receive ? 518 : 576);
+}
+
+QVBoxLayout* dialogSheet(QDialog* dialog, const QString& heading, Symbol symbol, int minimum_height)
+{
+    dialog->setWindowTitle(title(heading));
+    dialog->setWindowModality(Qt::WindowModal);
+    const bool intro = symbol == Symbol::Folder;
+    if (intro) {
+        // Intro precedes network selection from the config file. Scope the
+        // early stylesheet to this window in case the final chain changes.
+        if (!active()) {
+            // QSettings uses the organization domain on Apple platforms.
+#ifdef Q_OS_MAC
+            const auto org = qApp->organizationDomain();
+#else
+            const auto org = qApp->organizationName();
+#endif
+            QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, org, "Reliquiae");
+            colors = theme(settings.value("appearance", "system").toString());
+            dialog->setFont(interfaceFont());
+            dialog->setPalette(paletteFor(*colors));
+            dialog->setStyleSheet(sheet(*colors));
+        }
+    } else {
+        dialog->setWindowFlag(Qt::FramelessWindowHint);
+        dialog->setAttribute(Qt::WA_TranslucentBackground);
+    }
+    auto* root = new QVBoxLayout(dialog);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    auto* card = new QFrame;
+    card->setObjectName("paymentSheet");
+    if (intro) {
+        root->addWidget(header(false));
+        root->addStretch();
+        root->addWidget(card, 0, Qt::AlignHCenter);
+        root->addStretch();
+    } else {
+        root->addWidget(card);
+    }
+    auto* body = new QVBoxLayout(card);
+    body->setContentsMargins(26, 26, 26, 26);
+    body->setSpacing(20);
+    card->setMinimumSize(630, minimum_height);
+    QPushButton* close;
+    body->addLayout(sheetHeading(heading, symbol, close));
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
 
     if (dialog->parentWidget()) {
         auto* window = dialog->parentWidget()->window();
         auto* scrim = new QFrame(window);
         scrim->setObjectName("bgWidget");
-        scrim->setGeometry(window->rect());
+        auto bounds = window->rect();
+        if (auto* bar = window->findChild<QFrame*>("brandBar", Qt::FindDirectChildrenOnly)) bounds.setTop(bar->geometry().bottom() + 1);
+        scrim->setGeometry(bounds);
         scrim->show();
         QObject::connect(dialog, &QDialog::finished, scrim, &QWidget::hide);
         QObject::connect(dialog, &QObject::destroyed, scrim, &QObject::deleteLater);
@@ -464,7 +546,7 @@ QFrame* addressBox(QLabel* address, const QString& caption)
     if (address->objectName().isEmpty()) address->setObjectName("reviewAddress");
     address->setTextFormat(Qt::PlainText);
     address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    auto font = GUIUtil::fixedPitchFont(QSettings().value("UseEmbeddedMonospacedFont", true).toBool());
     font.setPixelSize(13);
     address->setFont(font);
     address->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);

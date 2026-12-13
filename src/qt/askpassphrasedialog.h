@@ -9,6 +9,7 @@
 
 #include <support/allocators/secure.h>
 
+class QLabel;
 class WalletModel;
 
 namespace Ui {
@@ -36,6 +37,8 @@ public:
     void setModel(WalletModel *model);
 
 private:
+    void setupPassphraseSheet();
+    QLabel* m_mismatch{nullptr};
     Ui::AskPassphraseDialog *ui;
     Mode mode;
     WalletModel *model;

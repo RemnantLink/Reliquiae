@@ -9,7 +9,9 @@
 #include <chainparams.h>
 #include <qt/guiutil.h>
 
+#include <QApplication>
 #include <QEasingCurve>
+#include <QProgressBar>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 
@@ -22,11 +24,8 @@ layerIsVisible(false),
 userClosed(false)
 {
     ui->setupUi(this);
-    if (Reliquiae::active()) {
-        ui->bgWidget->setStyleSheet({});
-        ui->contentWidget->setStyleSheet({});
-        ui->infoText->setText(tr("Recent transactions and balances may be incomplete while your wallet synchronizes with the Reliquiae test network."));
-    }
+    if (Reliquiae::active()) setupProgress(enable_wallet);
+    m_sample_clock.start();
     connect(ui->closeButton, &QPushButton::clicked, this, &ModalOverlay::closeClicked);
     if (parent) {
         parent->installEventFilter(this);
@@ -35,7 +34,7 @@ userClosed(false)
 
     blockProcessTime.clear();
     setVisible(false);
-    if (!enable_wallet) {
+    if (!enable_wallet && !m_progress) {
         ui->infoText->setVisible(false);
         ui->infoTextStrong->setText(tr("%1 is currently syncing.  It will download headers and blocks from peers and validate them until reaching the tip of the block chain.").arg(Reliquiae::productName()));
     }
@@ -44,6 +43,66 @@ userClosed(false)
     m_animation.setPropertyName("pos");
     m_animation.setDuration(300 /* ms */);
     m_animation.setEasingCurve(QEasingCurve::OutQuad);
+}
+
+void ModalOverlay::setupProgress(bool enable_wallet)
+{
+    ui->bgWidget->setStyleSheet({});
+    ui->contentWidget->setStyleSheet({});
+    ui->verticalLayoutMain->setContentsMargins(0, 0, 0, 0);
+    ui->verticalLayoutMain->setAlignment(ui->contentWidget, Qt::AlignCenter);
+    ui->contentWidget->setMinimumSize(630, 470);
+    delete ui->verticalLayoutSub;
+    ui->warningIcon->hide();
+    ui->infoText->hide();
+    ui->infoTextStrong->hide();
+    auto* body = new QVBoxLayout(ui->contentWidget);
+    body->setContentsMargins(26, 26, 26, 26);
+    body->setSpacing(20);
+    QPushButton* close;
+    body->addLayout(Reliquiae::sheetHeading(tr("Synchronizing with the network"), Reliquiae::Symbol::Clock, close));
+    connect(close, &QPushButton::clicked, this, &ModalOverlay::closeClicked);
+    body->addWidget(Reliquiae::notice(enable_wallet ?
+        tr("Balances and recent transactions may be incomplete until the wallet catches up.") :
+        tr("The node is downloading and checking blocks from peers."), true));
+    auto* progress = new QHBoxLayout;
+    ui->labelSyncDone->setText(tr("Checking blocks"));
+    ui->percentageProgress->setProperty("heading", true);
+    progress->addWidget(ui->labelSyncDone);
+    progress->addStretch();
+    progress->addWidget(ui->percentageProgress);
+    body->addLayout(progress);
+    m_progress = new QProgressBar;
+    m_progress->setRange(0, 1000);
+    m_progress->setAccessibleName(ui->labelSyncDone->text());
+    m_progress->setFixedHeight(6);
+    m_progress->setTextVisible(false);
+    body->addWidget(m_progress);
+
+    auto* grid = new QGridLayout;
+    grid->setVerticalSpacing(12);
+    auto field = [grid](int row, QLabel* caption, QLabel* value, const QString& text) {
+        caption->setFont(qApp->font());
+        caption->setText(text);
+        caption->setProperty("muted", true);
+        value->setProperty("strong", true);
+        value->setText(tr("Unknown"));
+        value->setAccessibleName(text);
+        grid->addWidget(caption, row, 0);
+        grid->addWidget(value, row, 1, Qt::AlignRight);
+    };
+    field(0, ui->labelNumberOfBlocksLeft, ui->numberOfBlocksLeft, tr("Blocks left"));
+    field(1, ui->labelLastBlockTime, ui->newestBlockDate, tr("Last block time"));
+    field(2, ui->labelProgressIncrease, ui->progressIncreasePerH, tr("Progress per hour"));
+    field(3, ui->labelEstimatedTimeLeft, ui->expectedTimeLeft, tr("Estimated time left"));
+    body->addLayout(grid, 1);
+    body->addWidget(Reliquiae::divider());
+    ui->closeButton->setText(tr("Hide progress"));
+    ui->closeButton->setShortcut(Qt::Key_Escape);
+    ui->closeButton->setAccessibleDescription(tr("Synchronization continues in the background."));
+    ui->closeButton->setProperty("primary", true);
+    ui->closeButton->setMinimumHeight(40);
+    body->addWidget(ui->closeButton, 0, Qt::AlignRight);
 }
 
 ModalOverlay::~ModalOverlay()
@@ -97,53 +156,30 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
 {
     QDateTime currentDate = QDateTime::currentDateTime();
 
-    // keep a vector of samples of verification progress at height
-    blockProcessTime.push_front(qMakePair(currentDate.toMSecsSinceEpoch(), nVerificationProgress));
-
-    // show progress speed if we have more than one sample
-    if (blockProcessTime.size() >= 2) {
-        double progressDelta = 0;
-        double progressPerHour = 0;
-        qint64 timeDelta = 0;
-        qint64 remainingMSecs = 0;
-        double remainingProgress = 1.0 - nVerificationProgress;
-        for (int i = 1; i < blockProcessTime.size(); i++) {
-            QPair<qint64, double> sample = blockProcessTime[i];
-
-            // take first sample after 500 seconds or last available one
-            if (sample.first < (currentDate.toMSecsSinceEpoch() - 500 * 1000) || i == blockProcessTime.size() - 1) {
-                progressDelta = blockProcessTime[0].second - sample.second;
-                timeDelta = blockProcessTime[0].first - sample.first;
-                progressPerHour = (progressDelta > 0) ? progressDelta / (double)timeDelta * 1000 * 3600 : 0;
-                remainingMSecs = (progressDelta > 0) ? remainingProgress / progressDelta * timeDelta : -1;
-                break;
-            }
-        }
-        // show progress increase per hour
-        ui->progressIncreasePerH->setText(QString::number(progressPerHour * 100, 'f', 2)+"%");
-
-        // show expected remaining time
-        if(remainingMSecs >= 0) {
-            ui->expectedTimeLeft->setText(GUIUtil::formatNiceTimeOffset(remainingMSecs / 1000.0));
-        } else {
-            ui->expectedTimeLeft->setText(QObject::tr("unknown"));
-        }
-
-        static const int MAX_SAMPLES = 5000;
-        if (blockProcessTime.count() > MAX_SAMPLES) {
-            blockProcessTime.remove(MAX_SAMPLES, blockProcessTime.count() - MAX_SAMPLES);
+    // Use a monotonic clock. A rollback starts a new sampling window.
+    const auto now = m_sample_clock.elapsed();
+    if (!blockProcessTime.empty() && nVerificationProgress < blockProcessTime.front().second) blockProcessTime.clear();
+    blockProcessTime.push_front(qMakePair(now, nVerificationProgress));
+    while (blockProcessTime.size() > 2 &&
+           (blockProcessTime.size() > 5000 || now - blockProcessTime.at(blockProcessTime.size() - 2).first >= 500000)) {
+        blockProcessTime.pop_back();
+    }
+    const auto elapsed = now - blockProcessTime.back().first;
+    const auto delta = nVerificationProgress - blockProcessTime.back().second;
+    ui->expectedTimeLeft->setText(tr("Unknown"));
+    ui->progressIncreasePerH->setText(tr("Unknown"));
+    if (elapsed >= 1000 && delta > 0) {
+        const double per_second = delta * 1000 / elapsed;
+        ui->progressIncreasePerH->setText(QString::number(per_second * 360000, 'f', m_progress ? 1 : 2) + "%");
+        if (bestHeaderDate.isValid()) {
+            ui->expectedTimeLeft->setText(GUIUtil::formatNiceTimeOffset((1 - nVerificationProgress) / per_second));
         }
     }
 
-    // show the last block date
-    ui->newestBlockDate->setText(blockDate.toString());
-
-    // show the percentage done according to nVerificationProgress
-    ui->percentageProgress->setText(QString::number(nVerificationProgress*100, 'f', 2)+"%");
-
-    if (!bestHeaderDate.isValid())
-        // not syncing
-        return;
+    ui->newestBlockDate->setText(m_progress ? QLocale().toString(blockDate.toUTC(), "d MMM yyyy · HH:mm 'UTC'") : blockDate.toString());
+    ui->percentageProgress->setText(QString::number(nVerificationProgress * 100, 'f', m_progress ? 1 : 2) + "%");
+    if (m_progress) m_progress->setValue(qRound(nVerificationProgress * 1000));
+    if (!bestHeaderDate.isValid()) return;
 
     // estimate the number of headers left based on nPowTargetSpacing
     // and check if the gui is not aware of the best header (happens rarely)
@@ -152,15 +188,20 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
 
     // show remaining number of blocks
     if (estimateNumHeadersLeft < HEADER_HEIGHT_DELTA_SYNC && hasBestHeader) {
-        ui->numberOfBlocksLeft->setText(QString::number(bestHeaderHeight - count));
+        ui->numberOfBlocksLeft->setText(QLocale().toString(bestHeaderHeight - count));
     } else {
         UpdateHeaderSyncLabel();
-        ui->expectedTimeLeft->setText(tr("Unknown…"));
+        if (!m_progress) ui->expectedTimeLeft->setText(tr("Unknown…"));
     }
 }
 
 void ModalOverlay::UpdateHeaderSyncLabel() {
     int est_headers_left = bestHeaderDate.secsTo(QDateTime::currentDateTime()) / Params().GetConsensus().nPowTargetSpacing;
+    if (m_progress) {
+        ui->numberOfBlocksLeft->setText(tr("Checking headers · %1").arg(QLocale().toString(bestHeaderHeight)));
+        ui->expectedTimeLeft->setText(tr("Unknown"));
+        return;
+    }
     ui->numberOfBlocksLeft->setText(tr("Unknown. Syncing Headers (%1, %2%)…").arg(bestHeaderHeight).arg(QString::number(100.0 / (bestHeaderHeight + est_headers_left) * bestHeaderHeight, 'f', 1)));
 }
 
@@ -176,10 +217,24 @@ void ModalOverlay::showHide(bool hide, bool userRequested)
     if ( (layerIsVisible && !hide) || (!layerIsVisible && hide) || (!hide && userClosed && !userRequested))
         return;
 
+    if (m_progress && !hide) m_previous_focus = QApplication::focusWidget();
     Q_EMIT triggered(hide);
 
     if (!isVisible() && !hide)
         setVisible(true);
+
+    if (m_progress) {
+        if (hide) {
+            setVisible(false);
+            if (m_previous_focus && m_previous_focus->isVisible()) m_previous_focus->setFocus();
+        } else {
+            if (parentWidget()) setGeometry(parentWidget()->rect());
+            raise();
+            ui->closeButton->setFocus();
+        }
+        layerIsVisible = !hide;
+        return;
+    }
 
     m_animation.setStartValue(QPoint(0, hide ? 0 : height()));
     // The eventFilter() updates the endValue if it is required for QEvent::Resize.

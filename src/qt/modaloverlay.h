@@ -6,8 +6,12 @@
 #define BITCOIN_QT_MODALOVERLAY_H
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QWidget>
+
+class QProgressBar;
 
 //! The required delta of headers to the estimated number of available headers until we show the IBD progress
 static constexpr int HEADER_HEIGHT_DELTA_SYNC = 24;
@@ -51,6 +55,10 @@ private:
     bool layerIsVisible;
     bool userClosed;
     QPropertyAnimation m_animation;
+    QElapsedTimer m_sample_clock;
+    QProgressBar* m_progress{nullptr};
+    QPointer<QWidget> m_previous_focus;
+    void setupProgress(bool enable_wallet);
     void UpdateHeaderSyncLabel();
 };
 

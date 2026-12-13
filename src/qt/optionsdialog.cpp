@@ -28,35 +28,20 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QSettings>
+#include <QScrollArea>
+#include <QMenu>
+#include <QTabBar>
 #include <QSystemTrayIcon>
 #include <QTimer>
 
-OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
+OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet, bool hybrid, bool external_signer) :
     QDialog(parent, GUIUtil::dialog_flags),
     ui(new Ui::OptionsDialog),
     model(nullptr),
     mapper(nullptr)
 {
     ui->setupUi(this);
-    if (Reliquiae::active()) {
-        auto* row = new QHBoxLayout;
-        auto* label = new QLabel(tr("&Appearance"));
-        auto* appearance = new QComboBox;
-        appearance->addItem(tr("System default"), "system");
-        appearance->addItem(tr("Light"), "light");
-        appearance->addItem(tr("Dark"), "dark");
-        appearance->setCurrentIndex(qMax(0, appearance->findData(QSettings().value("appearance", "system"))));
-        label->setBuddy(appearance);
-        row->addWidget(label);
-        row->addWidget(appearance);
-        ui->verticalLayout_Display->insertLayout(2, row);
-        connect(this, &QDialog::accepted, this, [appearance] {
-            QSettings().setValue("appearance", appearance->currentData());
-            Reliquiae::applyAppearance();
-        });
-    }
-
-    ui->coinControlFeatures->setEnabled(false);
+    ui->coinControlFeatures->setEnabled(Reliquiae::active());
 
     /* Main elements init */
     ui->databaseCache->setMinimum(nMinDbCache);
@@ -64,10 +49,10 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     ui->threadsScriptVerif->setMinimum(-GetNumCores());
     ui->threadsScriptVerif->setMaximum(MAX_SCRIPTCHECK_THREADS);
     ui->pruneWarning->setVisible(false);
-    ui->pruneWarning->setStyleSheet("QLabel { color: red; }");
+    if (!Reliquiae::active()) ui->pruneWarning->setStyleSheet("QLabel { color: red; }");
 
     ui->pruneSize->setEnabled(false);
-    connect(ui->prune, &QPushButton::toggled, ui->pruneSize, &QWidget::setEnabled);
+    connect(ui->prune, &QCheckBox::toggled, ui->pruneSize, &QWidget::setEnabled);
 
     /* Network elements init */
 #ifndef USE_UPNP
@@ -89,22 +74,26 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     ui->proxyPortTor->setEnabled(false);
     ui->proxyPortTor->setValidator(new QIntValidator(1, 65535, this));
 
-    connect(ui->connectSocks, &QPushButton::toggled, ui->proxyIp, &QWidget::setEnabled);
-    connect(ui->connectSocks, &QPushButton::toggled, ui->proxyPort, &QWidget::setEnabled);
-    connect(ui->connectSocks, &QPushButton::toggled, this, &OptionsDialog::updateProxyValidationState);
+    connect(ui->connectSocks, &QCheckBox::toggled, ui->proxyIp, &QWidget::setEnabled);
+    connect(ui->connectSocks, &QCheckBox::toggled, ui->proxyPort, &QWidget::setEnabled);
+    connect(ui->connectSocks, &QCheckBox::toggled, this, &OptionsDialog::updateProxyValidationState);
 
-    connect(ui->connectSocksTor, &QPushButton::toggled, ui->proxyIpTor, &QWidget::setEnabled);
-    connect(ui->connectSocksTor, &QPushButton::toggled, ui->proxyPortTor, &QWidget::setEnabled);
-    connect(ui->connectSocksTor, &QPushButton::toggled, this, &OptionsDialog::updateProxyValidationState);
+    connect(ui->connectSocksTor, &QCheckBox::toggled, ui->proxyIpTor, &QWidget::setEnabled);
+    connect(ui->connectSocksTor, &QCheckBox::toggled, ui->proxyPortTor, &QWidget::setEnabled);
+    connect(ui->connectSocksTor, &QCheckBox::toggled, this, &OptionsDialog::updateProxyValidationState);
 
     /* Window elements init */
 #ifdef Q_OS_MAC
     /* remove Window tab on Mac */
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->tabWindow));
     /* hide launch at startup option on macOS */
-    ui->bitcoinAtStartup->setVisible(false);
-    ui->verticalLayout_Main->removeWidget(ui->bitcoinAtStartup);
-    ui->verticalLayout_Main->removeItem(ui->horizontalSpacer_0_Main);
+    if (Reliquiae::active()) {
+        ui->bitcoinAtStartup->setEnabled(false);
+    } else {
+        ui->bitcoinAtStartup->setVisible(false);
+        ui->verticalLayout_Main->removeWidget(ui->bitcoinAtStartup);
+        ui->verticalLayout_Main->removeItem(ui->horizontalSpacer_0_Main);
+    }
 #endif
 
     /* remove Wallet tab and 3rd party-URL textbox in case of -disablewallet */
@@ -157,10 +146,11 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     mapper->setItemDelegate(delegate);
 
     /* setup/change UI elements when proxy IPs are invalid/valid */
-    ui->proxyIp->setCheckValidator(new ProxyAddressValidator(parent));
-    ui->proxyIpTor->setCheckValidator(new ProxyAddressValidator(parent));
-    connect(ui->proxyIp, &QValidatedLineEdit::validationDidChange, this, &OptionsDialog::updateProxyValidationState);
-    connect(ui->proxyIpTor, &QValidatedLineEdit::validationDidChange, this, &OptionsDialog::updateProxyValidationState);
+    m_proxy_validator = new ProxyAddressValidator(this);
+    ui->proxyIp->setCheckValidator(m_proxy_validator);
+    ui->proxyIpTor->setCheckValidator(m_proxy_validator);
+    connect(ui->proxyIp, &QLineEdit::textChanged, this, &OptionsDialog::updateProxyValidationState);
+    connect(ui->proxyIpTor, &QLineEdit::textChanged, this, &OptionsDialog::updateProxyValidationState);
     connect(ui->proxyPort, &QLineEdit::textChanged, this, &OptionsDialog::updateProxyValidationState);
     connect(ui->proxyPortTor, &QLineEdit::textChanged, this, &OptionsDialog::updateProxyValidationState);
 
@@ -185,7 +175,215 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     // Checking the embeddedFont_radioButton automatically unchecks the systemFont_radioButton.
     ui->systemFont_radioButton->setChecked(true);
 
+    if (Reliquiae::active()) setupOptions(hybrid, external_signer);
     GUIUtil::handleCloseWindowShortcut(this);
+}
+
+// Keep the Designer controls and their existing mapper, validation and shortcuts.
+// A scrollable body keeps the tabs and action row accessible at larger font sizes.
+static QVBoxLayout* OptionFields(QWidget* tab)
+{
+    delete tab->layout();
+    auto* layout = new QVBoxLayout(tab);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* area = new QScrollArea;
+    area->setWidgetResizable(true);
+    area->setFrameShape(QFrame::NoFrame);
+    layout->addWidget(area);
+    auto* fields = new QWidget;
+    fields->setObjectName("optionFields");
+    auto* rows = new QVBoxLayout(fields);
+    rows->setContentsMargins(0, 20, 0, 0);
+    rows->setSpacing(14);
+    area->setWidget(fields);
+    return rows;
+}
+
+void OptionsDialog::setupOptions(bool hybrid, bool external_signer)
+{
+    delete ui->verticalLayout;
+    auto* body = Reliquiae::dialogSheet(this, tr("Options"), Reliquiae::Symbol::Overview, 572);
+    body->addWidget(ui->tabWidget, 1);
+    ui->tabWidget->setMinimumHeight(344);
+    ui->tabWidget->tabBar()->setExpanding(false);
+    ui->tabWidget->tabBar()->setDrawBase(false);
+
+    auto* main = OptionFields(ui->tabMain);
+#ifdef Q_OS_MAC
+    ui->bitcoinAtStartup->setToolTip(tr("Manage login items in macOS System Settings."));
+#endif
+    main->addWidget(ui->bitcoinAtStartup);
+    auto* prune = new QHBoxLayout;
+    prune->addWidget(ui->prune);
+    prune->addWidget(ui->pruneSize);
+    prune->addWidget(ui->pruneSizeUnitLabel);
+    prune->addStretch();
+    ui->pruneSize->setAccessibleName(tr("Pruning target in GB"));
+    main->addLayout(prune);
+    ui->pruneWarning->setWordWrap(true);
+    main->addWidget(ui->pruneWarning);
+    for (auto* spin : {ui->pruneSize, ui->databaseCache, ui->threadsScriptVerif}) {
+        spin->setFixedWidth(106);
+        spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    }
+    auto option = [](QVBoxLayout* rows, QLabel* caption, const QString& text, QWidget* value, QLabel* unit = nullptr) {
+        auto* row = new QHBoxLayout;
+        caption->setText(text);
+        caption->setBuddy(value);
+        caption->setProperty("muted", true);
+        row->addWidget(caption);
+        row->addStretch();
+        row->addWidget(value);
+        if (unit) row->addWidget(unit);
+        rows->addLayout(row);
+    };
+    option(main, ui->databaseCacheLabel, tr("&Database cache"), ui->databaseCache, ui->databaseCacheUnitLabel);
+    auto* automatic = new QLabel(tr("Auto"));
+    option(main, ui->threadsScriptVerifLabel, tr("Script &verification threads"), ui->threadsScriptVerif, automatic);
+    connect(ui->threadsScriptVerif, qOverload<int>(&QSpinBox::valueChanged), this, [automatic](int value) {
+        automatic->setVisible(value == 0);
+    });
+    main->addWidget(ui->enableServer);
+
+    auto* wallet = OptionFields(ui->tabWallet);
+    wallet->setSpacing(28);
+    ui->groupBox->hide();
+    ui->coinControlFeatures->setText(tr("Show &coin control features"));
+    ui->m_enable_psbt_controls->setText(tr("Show &partially signed transaction controls"));
+    wallet->addWidget(ui->subFeeFromAmount);
+    wallet->addWidget(ui->coinControlFeatures);
+    wallet->addWidget(ui->spendZeroConfChange);
+    wallet->addWidget(ui->m_enable_psbt_controls);
+    if (hybrid) {
+        wallet->addWidget(Reliquiae::notice(tr("This wallet uses hybrid v3 addresses. A locked wallet can use cached addresses. Unlock to extend the range or sign.")));
+    }
+    ui->groupBoxHww->setVisible(external_signer && ui->externalSignerPath->isEnabled());
+    wallet->addWidget(ui->groupBoxHww);
+
+    auto* network = OptionFields(ui->tabNetwork);
+    network->setSpacing(12);
+    network->addWidget(ui->allowIncoming);
+    m_require_auth = new QCheckBox(tr("Require identity-verified peers"));
+    m_require_auth->setObjectName("requirePeerAuth");
+    network->addWidget(m_require_auth);
+    const auto policy = tr("After restart, require one of the four public test identities. If you set pins, only pinned peers qualify. X-Wing is always required.");
+    m_require_auth->setAccessibleDescription(policy);
+    auto* auth_note = Reliquiae::notice(policy);
+    m_peer_policy = auth_note->findChild<QLabel*>("noticeText");
+    network->addWidget(auth_note);
+    ui->connectSocks->setText(tr("Use a &SOCKS5 proxy"));
+    ui->connectSocks->setToolTip(tr("Connect to the test network through a SOCKS5 proxy."));
+    network->addWidget(ui->connectSocks);
+    auto* proxy = new QGridLayout;
+    proxy->setColumnStretch(0, 1);
+    proxy->setVerticalSpacing(6);
+    ui->proxyIpLabel->setText(tr("Proxy &address"));
+    ui->proxyPortLabel->setText(tr("&Port"));
+    ui->proxyIp->setMaximumWidth(QWIDGETSIZE_MAX);
+    ui->proxyPort->setFixedWidth(120);
+    proxy->addWidget(ui->proxyIpLabel, 0, 0);
+    proxy->addWidget(ui->proxyPortLabel, 0, 1);
+    proxy->addWidget(ui->proxyIp, 1, 0);
+    proxy->addWidget(ui->proxyPort, 1, 1);
+    network->addLayout(proxy);
+
+    auto* more = new QPushButton(tr("Advanced network settings…"));
+    more->setProperty("link", true);
+    more->setCheckable(true);
+    more->setAutoDefault(false);
+    network->addWidget(more, 0, Qt::AlignLeft);
+    auto* advanced = new QWidget;
+    auto* extra = new QVBoxLayout(advanced);
+    auto* reach = new QHBoxLayout;
+    reach->addWidget(ui->proxyActiveNets);
+    reach->addWidget(ui->proxyReachIPv4);
+    reach->addWidget(ui->proxyReachIPv4Label);
+    reach->addWidget(ui->proxyReachIPv6);
+    reach->addWidget(ui->proxyReachIPv6Label);
+    reach->addWidget(ui->proxyReachTor);
+    reach->addWidget(ui->proxyReachTorLabel);
+    extra->addLayout(reach);
+    ui->connectSocksTor->setToolTip(tr("Use a separate proxy for Tor onion services."));
+    extra->addWidget(ui->connectSocksTor);
+    auto* tor = new QHBoxLayout;
+    tor->addWidget(ui->proxyIpTorLabel);
+    tor->addWidget(ui->proxyIpTor);
+    tor->addWidget(ui->proxyPortTorLabel);
+    tor->addWidget(ui->proxyPortTor);
+    extra->addLayout(tor);
+    ui->mapPortUpnp->setToolTip(tr("Automatically open the node port using UPnP."));
+    ui->mapPortNatpmp->setToolTip(tr("Automatically open the node port using NAT-PMP."));
+    extra->addWidget(ui->mapPortUpnp);
+    extra->addWidget(ui->mapPortNatpmp);
+    network->addWidget(advanced);
+    advanced->hide();
+    connect(more, &QPushButton::toggled, advanced, &QWidget::setVisible);
+    auto* area = ui->tabNetwork->findChild<QScrollArea*>();
+    connect(more, &QPushButton::toggled, this, [advanced, area](bool visible) {
+        if (visible) QTimer::singleShot(0, advanced, [advanced, area] { area->ensureWidgetVisible(advanced); });
+    });
+    setTabOrder(ui->allowIncoming, m_require_auth);
+    setTabOrder(m_require_auth, ui->connectSocks);
+    setTabOrder(ui->proxyPort, more);
+
+    auto* display = OptionFields(ui->tabDisplay);
+    ui->lang->setItemText(0, tr("System default"));
+    ui->font_groupBox->hide();
+    auto* appearance = new QComboBox;
+    appearance->setObjectName("appearance");
+    appearance->addItem(tr("System default"), "system");
+    appearance->addItem(tr("Light"), "light");
+    appearance->addItem(tr("Dark"), "dark");
+    appearance->setCurrentIndex(qMax(0, appearance->findData(QSettings().value("appearance", "system"))));
+    connect(this, &QDialog::accepted, this, [appearance] {
+        QSettings().setValue("appearance", appearance->currentData());
+        Reliquiae::applyAppearance();
+    });
+    m_address_font = new QValueComboBox;
+    m_address_font->setObjectName("addressFont");
+    m_address_font->addItem(tr("System monospace"), false);
+    m_address_font->addItem(tr("Roboto Mono"), true);
+    for (auto* combo : QList<QComboBox*>{ui->lang, ui->unit, appearance, m_address_font}) combo->setFixedWidth(215);
+    option(display, ui->langLabel, tr("&Language"), ui->lang);
+    option(display, ui->unitLabel, tr("Display &unit"), ui->unit);
+    option(display, new QLabel, tr("&Appearance"), appearance);
+    option(display, new QLabel, tr("Address &font"), m_address_font);
+    auto* links = new QHBoxLayout;
+    ui->thirdPartyTxUrlsLabel->setText(tr("&Transaction link template"));
+    ui->thirdPartyTxUrlsLabel->setWordWrap(true);
+    ui->thirdPartyTxUrlsLabel->setFixedWidth(150);
+    ui->thirdPartyTxUrls->setPlaceholderText(tr("Optional"));
+    links->addWidget(ui->thirdPartyTxUrlsLabel);
+    links->addWidget(ui->thirdPartyTxUrls, 1);
+    display->addLayout(links);
+    setTabOrder(ui->unit, appearance);
+    setTabOrder(appearance, m_address_font);
+    setTabOrder(m_address_font, ui->thirdPartyTxUrls);
+
+    ui->frame->hide();
+    ui->overriddenByCommandLineLabel->setTextFormat(Qt::PlainText);
+    ui->overriddenByCommandLineLabel->setProperty("muted", true);
+    body->addWidget(ui->overriddenByCommandLineLabel);
+    body->addWidget(Reliquiae::divider());
+    auto* actions = new QHBoxLayout;
+    auto* settings = new QPushButton(tr("More…"));
+    settings->setAutoDefault(false);
+    auto* menu = new QMenu(settings);
+    menu->addAction(ui->openBitcoinConfButton->text(), this, &OptionsDialog::on_openBitcoinConfButton_clicked);
+    menu->addAction(ui->resetButton->text(), this, &OptionsDialog::on_resetButton_clicked);
+    settings->setMenu(menu);
+    ui->resetButton->hide();
+    ui->openBitcoinConfButton->hide();
+    actions->addWidget(settings);
+    actions->addWidget(ui->statusLabel, 1);
+    actions->addWidget(ui->cancelButton);
+    ui->okButton->setText(tr("&Apply"));
+    ui->okButton->setProperty("primary", true);
+    ui->okButton->setDefault(true);
+    actions->addWidget(ui->okButton);
+    setTabOrder(settings, ui->cancelButton);
+    setTabOrder(ui->cancelButton, ui->okButton);
+    body->addLayout(actions);
 }
 
 OptionsDialog::~OptionsDialog()
@@ -204,12 +402,26 @@ void OptionsDialog::setModel(OptionsModel *_model)
             showRestartWarning(true);
 
         // Prune values are in GB to be consistent with intro.cpp
-        static constexpr uint64_t nMinDiskSpace = (MIN_DISK_SPACE_FOR_BLOCK_FILES / GB_BYTES) + (MIN_DISK_SPACE_FOR_BLOCK_FILES % GB_BYTES) ? 1 : 0;
+        static constexpr uint64_t nMinDiskSpace = (MIN_DISK_SPACE_FOR_BLOCK_FILES + GB_BYTES - 1) / GB_BYTES;
         ui->pruneSize->setRange(nMinDiskSpace, std::numeric_limits<int>::max());
 
         QString strLabel = _model->getOverriddenByCommandLine();
-        if (strLabel.isEmpty())
+        if (m_require_auth) {
+            m_require_auth->setEnabled(!_model->peerAuthForced());
+            if (_model->peerAuthForced()) {
+                m_require_auth->setChecked(_model->data(_model->index(OptionsModel::RequirePeerAuth), Qt::EditRole).toBool());
+                if (_model->isFederationMember()) {
+                    const auto policy = tr("Federation members must verify peer identities. They accept other roster members and pinned peers. X-Wing is always required.");
+                    m_peer_policy->setText(policy);
+                    m_require_auth->setAccessibleDescription(policy);
+                }
+                m_require_auth->setToolTip(_model->isFederationMember() ? tr("Federation members must verify peer identities.") : tr("Set by -pqrequireauth at startup."));
+            }
+            strLabel = tr("Command-line overrides take precedence.") +
+                (strLabel.isEmpty() ? QString{} : " " + strLabel.trimmed());
+        } else if (strLabel.isEmpty()) {
             strLabel = tr("none");
+        }
         ui->overriddenByCommandLineLabel->setText(strLabel);
 
         mapper->setModel(_model);
@@ -231,6 +443,12 @@ void OptionsDialog::setModel(OptionsModel *_model)
     /* Wallet */
     connect(ui->spendZeroConfChange, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     /* Network */
+    if (m_require_auth) {
+        connect(m_require_auth, &QCheckBox::clicked, this, [this] { showRestartWarning(); });
+        for (QLineEdit* field : QList<QLineEdit*>{ui->proxyIp, ui->proxyPort, ui->proxyIpTor, ui->proxyPortTor}) {
+            connect(field, &QLineEdit::textEdited, this, [this] { showRestartWarning(); });
+        }
+    }
     connect(ui->allowIncoming, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->enableServer, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
     connect(ui->connectSocks, &QCheckBox::clicked, this, &OptionsDialog::showRestartWarning);
@@ -246,6 +464,7 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
     if (tab == OptionsDialog::Tab::TAB_NETWORK) tab_widget = ui->tabNetwork;
     if (tab == OptionsDialog::Tab::TAB_MAIN) tab_widget = ui->tabMain;
     if (tab == OptionsDialog::Tab::TAB_WALLET) tab_widget = ui->tabWallet;
+    if (tab == OptionsDialog::Tab::TAB_DISPLAY) tab_widget = ui->tabDisplay;
     if (tab_widget && ui->tabWidget->currentWidget() != tab_widget) {
         ui->tabWidget->setCurrentWidget(tab_widget);
     }
@@ -254,7 +473,9 @@ void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
 void OptionsDialog::setMapper()
 {
     /* Main */
+#ifndef Q_OS_MAC
     mapper->addMapping(ui->bitcoinAtStartup, OptionsModel::StartAtStartup);
+#endif
     mapper->addMapping(ui->threadsScriptVerif, OptionsModel::ThreadsScriptVerif);
     mapper->addMapping(ui->databaseCache, OptionsModel::DatabaseCache);
     mapper->addMapping(ui->prune, OptionsModel::Prune);
@@ -268,6 +489,7 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->m_enable_psbt_controls, OptionsModel::EnablePSBTControls);
 
     /* Network */
+    if (m_require_auth && !model->peerAuthForced()) mapper->addMapping(m_require_auth, OptionsModel::RequirePeerAuth);
     mapper->addMapping(ui->mapPortUpnp, OptionsModel::MapPortUPnP);
     mapper->addMapping(ui->mapPortNatpmp, OptionsModel::MapPortNatpmp);
     mapper->addMapping(ui->allowIncoming, OptionsModel::Listen);
@@ -294,7 +516,11 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->lang, OptionsModel::Language);
     mapper->addMapping(ui->unit, OptionsModel::DisplayUnit);
     mapper->addMapping(ui->thirdPartyTxUrls, OptionsModel::ThirdPartyTxUrls);
-    mapper->addMapping(ui->embeddedFont_radioButton, OptionsModel::UseEmbeddedMonospacedFont);
+    if (m_address_font) {
+        mapper->addMapping(m_address_font, OptionsModel::UseEmbeddedMonospacedFont);
+    } else {
+        mapper->addMapping(ui->embeddedFont_radioButton, OptionsModel::UseEmbeddedMonospacedFont);
+    }
 }
 
 void OptionsDialog::setOkButtonState(bool fState)
@@ -347,6 +573,8 @@ void OptionsDialog::on_openBitcoinConfButton_clicked()
 
 void OptionsDialog::on_okButton_clicked()
 {
+    updateProxyValidationState();
+    if (!ui->okButton->isEnabled()) return;
     mapper->submit();
     accept();
     updateDefaultProxyNets();
@@ -369,13 +597,17 @@ void OptionsDialog::on_showTrayIcon_stateChanged(int state)
 
 void OptionsDialog::togglePruneWarning(bool enabled)
 {
-    ui->pruneWarning->setVisible(!ui->pruneWarning->isVisible());
+    ui->pruneWarning->setVisible(enabled);
 }
 
 void OptionsDialog::showRestartWarning(bool fPersistent)
 {
+    if (m_require_auth) {
+        m_restart_pending = true;
+        if (ui->okButton->isEnabled()) ui->statusLabel->setText(tr("Restart Reliquiae to apply these changes."));
+        return;
+    }
     ui->statusLabel->setStyleSheet("QLabel { color: red; }");
-
     if(fPersistent)
     {
         ui->statusLabel->setText(tr("Client restart required to activate changes."));
@@ -392,24 +624,28 @@ void OptionsDialog::showRestartWarning(bool fPersistent)
 void OptionsDialog::clearStatusLabel()
 {
     ui->statusLabel->clear();
-    if (model && model->isRestartRequired()) {
+    if (m_restart_pending || (model && model->isRestartRequired())) {
         showRestartWarning(true);
     }
 }
 
 void OptionsDialog::updateProxyValidationState()
 {
-    QValidatedLineEdit *pUiProxyIp = ui->proxyIp;
-    QValidatedLineEdit *otherProxyWidget = (pUiProxyIp == ui->proxyIpTor) ? ui->proxyIp : ui->proxyIpTor;
-    if (pUiProxyIp->isValid() && (!ui->proxyPort->isEnabled() || ui->proxyPort->text().toInt() > 0) && (!ui->proxyPortTor->isEnabled() || ui->proxyPortTor->text().toInt() > 0))
+    auto valid = [this](QValidatedLineEdit* address, QLineEdit* port) {
+        if (!port->isEnabled()) return true;
+        QString host = address->text();
+        int pos = 0;
+        return port->hasAcceptableInput() && m_proxy_validator->validate(host, pos) == QValidator::Acceptable;
+    };
+    if (valid(ui->proxyIp, ui->proxyPort) && valid(ui->proxyIpTor, ui->proxyPortTor))
     {
-        setOkButtonState(otherProxyWidget->isValid()); //only enable ok button if both proxys are valid
+        setOkButtonState(true);
         clearStatusLabel();
     }
     else
     {
         setOkButtonState(false);
-        ui->statusLabel->setStyleSheet("QLabel { color: red; }");
+        if (!m_require_auth) ui->statusLabel->setStyleSheet("QLabel { color: red; }");
         ui->statusLabel->setText(tr("The supplied proxy address is invalid."));
     }
 }

@@ -603,9 +603,12 @@ int GuiMain(int argc, char* argv[])
     app.parameterSetup();
     GUIUtil::LogQtInfo();
     // Load GUI settings from QSettings
+    // OptionsModel soft-sets the GUI default. Only replace that default,
+    // never a value supplied by the user at startup (including -prune=0).
+    const bool prune_override = gArgs.IsArgSet("-prune");
     app.createOptionsModel(gArgs.GetBoolArg("-resetguisettings", false));
 
-    if (did_show_intro) {
+    if (did_show_intro && !prune_override) {
         // Store intro dialog settings other than datadir (network specific)
         app.InitPruneSetting(prune_MiB);
     }
