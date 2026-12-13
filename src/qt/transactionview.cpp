@@ -207,6 +207,11 @@ TransactionView::~TransactionView()
     settings.setValue("TransactionViewHeaderState", transactionView->horizontalHeader()->saveState());
 }
 
+void TransactionView::setPrivacy(bool masked)
+{
+    transactionView->setColumnHidden(TransactionTableModel::Amount, masked);
+}
+
 void TransactionView::setModel(WalletModel *_model)
 {
     this->model = _model;

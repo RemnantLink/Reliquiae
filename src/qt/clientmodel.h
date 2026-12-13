@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <sync.h>
 #include <uint256.h>
 
@@ -60,6 +61,13 @@ public:
 
     //! Return number of connections, default is in- and outbound (total)
     int getNumConnections(unsigned int flags = CONNECTIONS_ALL) const;
+    struct PeerProtection {
+        int peers{0};
+        int pending{0};
+        int pq{0};
+        int verified{0};
+    };
+    std::optional<PeerProtection> peerProtection() const;
     int getNumBlocks() const;
     uint256 getBestBlockHash();
     int getHeaderTipHeight() const;

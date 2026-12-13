@@ -5,6 +5,7 @@
 #include <qt/transactionrecord.h>
 
 #include <chain.h>
+#include <chainparams.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
 #include <policy/policy.h>
@@ -205,6 +206,16 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const interface
         parts.last().involvesWatchAddress = involvesWatchAddress;
     }
 
+    if (Params().GetConsensus().hybrid_spends) {
+        // Keep the full history and CSV itemized. The overview only needs
+        // one signed amount per transaction and asset, even for many payees.
+        std::map<CAsset, TransactionRecord*> first;
+        for (auto& part : parts) {
+            auto* summary = first.emplace(part.asset, &part).first->second;
+            summary->activity_amount = summary->activity_amount.value_or(0) + part.amount;
+            if (part.type != Fee) ++summary->activity_outputs;
+        }
+    }
     return parts;
 }
 

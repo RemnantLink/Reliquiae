@@ -57,6 +57,7 @@ private:
     //!
     WalletModel* const walletModel;
 
+    bool m_masked{false};
     OverviewPage *overviewPage;
     QWidget *transactionsPage;
     ReceiveCoinsDialog *receiveCoinsPage;

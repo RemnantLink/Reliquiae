@@ -9,6 +9,8 @@
 #include <consensus/amount.h>
 #include <uint256.h>
 
+#include <optional>
+
 #include <QList>
 #include <QString>
 
@@ -129,7 +131,11 @@ public:
     TransactionStatus status;
 
     /** Whether the transaction was sent/received with a watch-only address */
-    bool involvesWatchAddress;
+    bool involvesWatchAddress{false};
+
+    // The first row for each asset carries the net activity, including fees.
+    std::optional<CAmount> activity_amount;
+    int activity_outputs{0};
 
     /** Return the unique identifier for this transaction (part) */
     QString getTxHash() const;

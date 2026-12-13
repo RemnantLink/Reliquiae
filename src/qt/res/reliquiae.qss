@@ -22,10 +22,11 @@ QToolBar QToolButton, RPCConsole QTabBar::tab {
 }
 QToolBar[compact=true] QToolButton { padding: 3px 12px 0; }
 RPCConsole QTabWidget { background: @surface; }
-RPCConsole QTabWidget::tab-bar { left: 49px; }
+RPCConsole QTabWidget::tab-bar { left: 0; }
 RPCConsole QTabWidget::pane { border: 1px solid @line; background: @surface; border-radius: 13px; margin: 26px 49px; }
 RPCConsole QTabWidget[compact=true]::pane { margin: 20px 28px; }
-RPCConsole QTabWidget[compact=true]::tab-bar { left: 28px; }
+RPCConsole QTabBar::tab:first { margin-left: 49px; }
+RPCConsole QTabWidget[compact=true] QTabBar::tab:first { margin-left: 28px; }
 RPCConsole QTabBar::tab { min-height: 57px; min-width: 120px; }
 RPCConsole QTabWidget::pane { padding: 5px; }
 QWidget[widePage=true] QLineEdit, QWidget[widePage=true] QComboBox,
@@ -76,7 +77,6 @@ QToolButton:hover { background: @tint; }
 QHeaderView, QTableCornerButton::section { background: @subtle; border: none; }
 QWidget#contentWidget { background: @surface; border-radius: 13px; }
 QWidget#bgWidget { background: @veil; }
-OverviewPage QLabel#labelBalance { font-size: 21px; font-weight: 600; }
 QLabel#labelTotal { font-weight: 600; }
 QLabel#labelBalanceText, QLabel#labelPendingText, QLabel#labelTotalText { color: @muted; }
 QFrame#frame QScrollArea { background: @surface; }
@@ -98,3 +98,43 @@ QProgressBar::chunk { background: @primary; border-radius: 5px; }
 QLabel#labelAlerts, QLabel#label_alerts, QLabel#fallbackFeeWarningLabel {
     color: @attention; background: @sand; border-radius: 8px; padding: 6px;
 }
+
+QWidget#reviewRecipients { background: @surface; }
+QFrame#paymentSheet { background: @surface; border: 1px solid @edge; border-radius: 13px; }
+QFrame#divider { background: @line; border: 0; }
+QFrame#addressBox { background: @subtle; border: 1px solid @line; border-radius: 8px; }
+#addressBox QLabel { font-size: 13px; }
+QLabel[muted=true], QLabel#labelImmatureText { color: @muted; }
+QLabel[strong=true], SendCoinsDialog QLabel#labelBalance { font-weight: 600; }
+QLabel[dialogTitle=true] { font-size: 22px; font-weight: 600; }
+QLabel[reviewAmount=true] { font-size: 32px; font-weight: 600; }
+QLabel[notice=true] { font-size: 14px; background: @tint; padding: 16px; border-radius: 8px; }
+QLabel[tag=true] { font-size: 13px; font-weight: 600; color: @accent; background: @tint; border-radius: 5px; padding: 4px 9px; }
+QPushButton { font-size: 14px; padding: 0 14px; }
+QPushButton[primary=true]:enabled { background: @primary; color: @onPrimary; border-color: @primary; font-weight: 600; }
+QPushButton[flat=true], QPushButton[link=true] { color: @muted; background: transparent; border: 1px solid transparent; padding: 0 5px; min-height: 28px; }
+QPushButton[link=true] { color: @accent; font-weight: 600; }
+QPushButton[link=true]:hover, QPushButton[flat=true]:hover { color: @accent; background: @tint; }
+QPushButton[link=true]:focus, QPushButton[flat=true]:focus, QPushButton[primary=true]:focus { border: 3px solid @focus; }
+#paymentSheet QPushButton { min-height: 38px; }
+#paymentSheet QPushButton[flat=true] { color: @ink; font-size: 20px; min-height: 24px; }
+OverviewPage #scrollAreaWidgetContents QLabel, #protectionPanel QLabel, SendCoinsEntry QLabel,
+SendCoinsEntry QCheckBox, ReceiveCoinsDialog #frame2 QLabel { font-size: 14px; }
+#protectionPanel QLabel[heading=true], QFrame QLabel[heading=true] { font-weight: 600; font-size: 19px; }
+OverviewPage #scrollAreaWidgetContents QLabel#labelBalance { font-size: 36px; font-weight: 600; }
+OverviewPage[widePage=true] #scrollAreaWidgetContents QLabel#labelBalance { font-size: 44px; }
+OverviewPage #scrollAreaWidgetContents QLabel#labelTotal { font-weight: 600; }
+SendCoinsDialog QScrollArea#scrollArea { background: @surface; border: 1px solid @line; border-radius: 13px; padding: 4px; }
+SendCoinsEntry QToolButton { font-size: 14px; border-radius: 7px; border: 1px solid @edge; padding: 5px; min-height: 24px; }
+SendCoinsEntry QToolButton:focus { border-color: @focus; }
+SendCoinsEntry QLineEdit#payTo { font-size: 14px; font-family: "Roboto Mono"; }
+#addressBox QLabel#reviewAddress, #addressBox QLabel#address_content { font-family: "Roboto Mono"; }
+SendCoinsEntry QAbstractSpinBox::up-button, SendCoinsEntry QAbstractSpinBox::down-button { width: 0; }
+SendCoinsEntry QAbstractSpinBox { padding-right: 10px; }
+SendCoinsEntry QComboBox, ReceiveCoinsDialog QComboBox#addressType { padding: 0; border: 0; font-weight: 600; }
+ReceiveCoinsDialog QComboBox#addressType::drop-down { width: 0; }
+ReceiveCoinsDialog QComboBox#addressType::down-arrow { image: none; }
+QTableView#recentRequestsView { border: 0; border-radius: 12px; font-size: 14px; }
+#recentRequestsView QHeaderView::section { border-top: 1px solid @line; padding-left: 24px; font-size: 13px; }
+#recentRequestsView::item { border-bottom: 1px solid @line; padding: 0 22px; }
+RPCConsole QTabBar { background: @surface; border: 0; }

@@ -266,6 +266,9 @@ public:
     // Return whether the wallet contains a Taproot scriptPubKeyMan
     virtual bool taprootEnabled() = 0;
 
+    // Check the active receiving descriptor, since pqh shares the Bech32m slot.
+    virtual bool hybridEnabled() = 0;
+
     // Return whether wallet uses an external signer.
     virtual bool hasExternalSigner() = 0;
 

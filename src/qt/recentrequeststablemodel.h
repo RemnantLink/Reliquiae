@@ -60,10 +60,14 @@ public:
     enum ColumnIndex {
         Date = 0,
         Label = 1,
-        Message = 2,
-        Amount = 3,
+        Address,
+        Type,
+        Message,
+        Amount,
         NUMBER_OF_COLUMNS
     };
+
+    static bool isHybridAddress(const QString& address);
 
     /** @name Methods overridden from QAbstractTableModel
         @{*/

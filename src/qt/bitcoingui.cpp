@@ -25,6 +25,13 @@
 #include <qt/walletframe.h>
 #include <qt/walletmodel.h>
 #include <qt/walletview.h>
+#include <qt/overviewpage.h>
+#include <qt/recentrequeststablemodel.h>
+#include <qt/sendcoinsdialog.h>
+#include <key_io.h>
+#include <outputtype.h>
+#include <QLineEdit>
+#include <QPushButton>
 #endif // ENABLE_WALLET
 
 #ifdef Q_OS_MAC
@@ -54,6 +61,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QProgressDialog>
 #include <QScreen>
 #include <QSettings>
@@ -416,7 +424,7 @@ void BitcoinGUI::createActions()
 
     m_mask_values_action = new QAction(tr("&Mask values"), this);
     m_mask_values_action->setShortcut(QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_M));
-    m_mask_values_action->setStatusTip(tr("Mask the values in the Overview tab"));
+    m_mask_values_action->setStatusTip(Reliquiae::active() ? tr("Hide wallet balances and transaction amounts") : tr("Mask the values in the Overview tab"));
     m_mask_values_action->setCheckable(true);
 
     connect(quitAction, &QAction::triggered, this, &BitcoinGUI::quitRequested);
@@ -764,6 +772,17 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     connect(wallet_view, &WalletView::encryptionStatusChanged, this, &BitcoinGUI::updateWalletStatus);
     connect(wallet_view, &WalletView::incomingTransaction, this, &BitcoinGUI::incomingTransaction);
     connect(this, &BitcoinGUI::setPrivacy, wallet_view, &WalletView::setPrivacy);
+    if (Reliquiae::active()) {
+        auto* overview = wallet_view->findChild<OverviewPage*>();
+        connect(overview, &OverviewPage::sendRequested, sendCoinsAction, &QAction::trigger);
+        connect(overview, &OverviewPage::receiveRequested, receiveCoinsAction, &QAction::trigger);
+        connect(overview, &OverviewPage::historyRequested, historyAction, &QAction::trigger);
+        connect(overview, &OverviewPage::privacyRequested, m_mask_values_action, &QAction::trigger);
+        connect(overview, &OverviewPage::detailsRequested, this, [this] {
+            showDebugWindow();
+            rpcConsole->setTabFocus(RPCConsole::TabTypes::PEERS);
+        });
+    }
     wallet_view->setPrivacy(isPrivacyModeActivated());
     const QString display_name = walletModel->getDisplayName();
     m_wallet_selector->addItem(display_name, QVariant::fromValue(walletModel));
@@ -1713,8 +1732,43 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
 #ifdef ENABLE_WALLET
     if (walletFrame) {
         steps->push_back({"overview", [this] { gotoOverviewPage(); }, main});
-        steps->push_back({"send", [this] { gotoSendCoinsPage(); }, main});
-        steps->push_back({"receive", [this] { gotoReceiveCoinsPage(); }, main});
+        // The disposable devnet supplies a real payee. Only exercise review
+        // offscreen, and always cancel it without committing a payment.
+        const auto payee = qEnvironmentVariable("RELIQUIAE_QT_PAYEE");
+        const bool demo = Reliquiae::active() && qApp->platformName() == "offscreen" &&
+            RecentRequestsTableModel::isHybridAddress(payee);
+        steps->push_back({"send", [this, demo, payee] {
+            gotoSendCoinsPage();
+            if (demo && walletFrame->currentWalletView()) {
+                auto* send = walletFrame->currentWalletView()->findChild<SendCoinsDialog*>();
+                send->pasteEntry(SendCoinsRecipient(payee, "Test node 02", COIN, {}));
+            }
+        }, main});
+        if (demo) {
+            steps->push_back({"send-confirm", [this] {
+                QTimer::singleShot(0, this, [this] {
+                    if (auto* view = walletFrame->currentWalletView()) view->findChild<QPushButton*>("sendButton")->click();
+                });
+            }, [] { return QApplication::activeModalWidget(); }});
+        }
+        steps->push_back({"receive", [this, demo] {
+            gotoReceiveCoinsPage();
+            auto* model = walletFrame->currentWalletModel();
+            if (!demo || !model || !model->wallet().hybridEnabled()) return;
+            for (const auto* name : {"Test node 01", "Devnet faucet", "Relay test"}) {
+                CTxDestination dest;
+                if (model->wallet().getNewDestination(OutputType::BECH32M, name, dest)) {
+                    model->getRecentRequestsTableModel()->addNewRequest(SendCoinsRecipient(
+                        QString::fromStdString(EncodeDestination(dest)), name, 0, {}));
+                }
+            }
+            walletFrame->currentWalletView()->findChild<QLineEdit*>("reqLabel")->setText("Lab transfer");
+        }, main});
+        if (demo) {
+            steps->push_back({"receive-address", [this] {
+                if (auto* view = walletFrame->currentWalletView()) view->findChild<QPushButton*>("receiveButton")->click();
+            }, [] { return QApplication::activeModalWidget(); }});
+        }
         steps->push_back({"transactions", [this] { gotoHistoryPage(); }, main});
     }
 #endif
@@ -1733,15 +1787,34 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
             return;
         }
         (*steps)[i].select();
-        QTimer::singleShot(800, this, [this, dir, steps, next, i] {
+        QTimer::singleShot((*steps)[i].name == "send-confirm" ? 3700 : 800, this, [this, dir, steps, next, i] {
             const QString path = dir + "/" + (*steps)[i].name + ".png";
             auto* widget = (*steps)[i].target();
-            if (Reliquiae::active() && !widget->windowTitle().endsWith(Reliquiae::SUFFIX)) {
+            const bool modal = (*steps)[i].name == "send-confirm" || (*steps)[i].name == "receive-address";
+            if (!widget || (modal && widget->objectName() != ((*steps)[i].name == "send-confirm" ? "confirmPayment" : "ReceiveRequestDialog"))) {
+                qWarning() << "missing payment dialog:" << path;
+            } else if (Reliquiae::active() && !widget->windowTitle().endsWith(Reliquiae::SUFFIX)) {
                 qWarning() << "missing test network suffix:" << path;
+            } else if (modal) {
+                auto* address = widget->findChild<QLabel*>((*steps)[i].name == "send-confirm" ? "reviewAddress" : "address_content");
+                if (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
+                    address->width() < address->fontMetrics().horizontalAdvance(address->text())) {
+                    qWarning() << "incomplete payment address:" << path;
+                    widget->close();
+                    Q_EMIT quitRequested();
+                    return;
+                }
+                // Offscreen windows have separate backing stores.
+                auto frame = grab();
+                QPainter painter(&frame);
+                painter.drawPixmap(rect().center() - widget->rect().center(), widget->grab());
+                painter.end();
+                if (!frame.save(path)) qWarning() << "screenshot failed:" << path;
+                widget->close();
             } else if (!widget->grab().save(path)) {
                 qWarning() << "screenshot failed:" << path;
             }
-            (*next)(i + 1);
+            QTimer::singleShot(0, this, [next, i] { (*next)(i + 1); });
         });
     };
     QTimer::singleShot(delay_ms, this, [next] { (*next)(0); });

@@ -14,6 +14,8 @@ class ClientModel;
 class TransactionFilterProxy;
 class TxViewDelegate;
 class PlatformStyle;
+class ProtectionPanel;
+class QPushButton;
 class WalletModel;
 
 namespace Ui {
@@ -42,6 +44,11 @@ public Q_SLOTS:
     void setPrivacy(bool privacy);
 
 Q_SIGNALS:
+    void sendRequested();
+    void receiveRequested();
+    void historyRequested();
+    void detailsRequested();
+    void privacyRequested();
     void transactionClicked(const QModelIndex &index);
     void outOfSyncWarningClicked();
 
@@ -57,6 +64,10 @@ private:
 
     const PlatformStyle* m_platform_style;
 
+    void setupOverview();
+    void refreshProtection();
+    ProtectionPanel* protection{nullptr};
+    QPushButton* privacyButton{nullptr};
     TxViewDelegate *txdelegate;
     std::unique_ptr<TransactionFilterProxy> filter;
 

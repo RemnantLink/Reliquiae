@@ -7,6 +7,10 @@
 #include <QFrame>
 #include <QIcon>
 
+class QDialog;
+class QHBoxLayout;
+class QLabel;
+class QVBoxLayout;
 class QMenuBar;
 class QToolButton;
 
@@ -31,8 +35,16 @@ Metrics metrics(const QSize& size);
 void trackLayout(QWidget* widget);
 void stylePage(QWidget* page, const QString& heading);
 
-enum class Symbol { Overview, Send, Receive, Transactions, Flask, Network, Block, Synced, Clock, Connections, Locked, Open };
-QIcon icon(Symbol symbol);
+QHBoxLayout* pageHeading(QWidget* page, const QString& heading);
+QLabel* label(const QString& text, const char* role = nullptr);
+QFrame* divider();
+QVBoxLayout* paymentSheet(QDialog* dialog, const QString& heading, bool receive);
+QFrame* addressBox(QLabel* address, const QString& caption);
+QColor line();
+QColor tint(bool incoming);
+
+enum class Symbol { Shield, Eye, People, Pen, Overview, Send, Receive, Transactions, Flask, Network, Block, Synced, Clock, Connections, Locked, Open };
+QIcon icon(Symbol symbol, const QColor& color = {});
 
 QWidget* header(bool node, QMenuBar* menu = nullptr);
 

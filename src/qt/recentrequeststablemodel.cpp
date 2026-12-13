@@ -12,6 +12,10 @@
 #include <clientversion.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
+#include <chainparams.h>
+#include <script/hybrid.h>
+#include <rpc/util.h>
+#include <QFontDatabase>
 #include <streams.h>
 #include <util/string.h>
 
@@ -30,6 +34,7 @@ RecentRequestsTableModel::RecentRequestsTableModel(WalletModel *parent) :
 
     /* These columns must match the indices in the ColumnIndex enumeration */
     columns << tr("Date") << tr("Label");
+    if (Params().GetConsensus().hybrid_spends) columns << tr("Receiving address") << tr("Type");
 
     connect(walletModel->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &RecentRequestsTableModel::updateDisplayUnit);
 }
@@ -55,18 +60,27 @@ int RecentRequestsTableModel::columnCount(const QModelIndex &parent) const
     return columns.length();
 }
 
+bool RecentRequestsTableModel::isHybridAddress(const QString& address)
+{
+    if (!Params().GetConsensus().hybrid_spends) return false;
+    const auto dest = DecodeDestination(address.toStdString());
+    return IsValidDestination(dest) && !IsBlindDestination(dest) && hybrid::IsProgram(GetScriptForDestination(dest));
+}
+
 QVariant RecentRequestsTableModel::data(const QModelIndex &index, int role) const
 {
     if(!index.isValid() || index.row() >= list.length())
         return QVariant();
 
+    if (index.column() == Address && role == Qt::FontRole) return QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    if (index.column() == Address && role == Qt::ToolTipRole) return list[index.row()].recipient.address;
     if(role == Qt::DisplayRole || role == Qt::EditRole)
     {
         const RecentRequestEntry *rec = &list[index.row()];
         switch(index.column())
         {
         case Date:
-            return GUIUtil::dateTimeStr(rec->date);
+            return Params().GetConsensus().hybrid_spends ? rec->date.toString(tr("d MMM yyyy · HH:mm")) : GUIUtil::dateTimeStr(rec->date);
         case Label:
             if(rec->recipient.label.isEmpty() && role == Qt::DisplayRole)
             {
@@ -76,6 +90,10 @@ QVariant RecentRequestsTableModel::data(const QModelIndex &index, int role) cons
             {
                 return rec->recipient.label;
             }
+        case Address:
+            return rec->recipient.address;
+        case Type:
+            return isHybridAddress(rec->recipient.address) ? tr("Hybrid v3") : tr("Unknown");
         case Message:
             if(rec->recipient.message.isEmpty() && role == Qt::DisplayRole)
             {
@@ -214,7 +232,7 @@ void RecentRequestsTableModel::addNewRequest(RecentRequestEntry &recipient)
 void RecentRequestsTableModel::sort(int column, Qt::SortOrder order)
 {
     std::sort(list.begin(), list.end(), RecentRequestEntryLessThan(column, order));
-    Q_EMIT dataChanged(index(0, 0, QModelIndex()), index(list.size() - 1, NUMBER_OF_COLUMNS - 1, QModelIndex()));
+    if (!list.isEmpty()) Q_EMIT dataChanged(index(0, 0), index(list.size() - 1, columns.size() - 1));
 }
 
 void RecentRequestsTableModel::updateDisplayUnit()
@@ -235,6 +253,10 @@ bool RecentRequestEntryLessThan::operator()(const RecentRequestEntry& left, cons
         return pLeft->date.toSecsSinceEpoch() < pRight->date.toSecsSinceEpoch();
     case RecentRequestsTableModel::Label:
         return pLeft->recipient.label < pRight->recipient.label;
+    case RecentRequestsTableModel::Address:
+        return pLeft->recipient.address < pRight->recipient.address;
+    case RecentRequestsTableModel::Type:
+        return RecentRequestsTableModel::isHybridAddress(pLeft->recipient.address) > RecentRequestsTableModel::isHybridAddress(pRight->recipient.address);
     case RecentRequestsTableModel::Message:
         return pLeft->recipient.message < pRight->recipient.message;
     case RecentRequestsTableModel::Amount:

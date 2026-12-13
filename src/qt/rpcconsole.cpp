@@ -52,6 +52,7 @@
 #include <QStringList>
 #include <QStyledItemDelegate>
 #include <QTime>
+#include <QTabBar>
 #include <QTimer>
 #include <QVariant>
 
@@ -481,6 +482,9 @@ RPCConsole::RPCConsole(interfaces::Node& node, const PlatformStyle *_platformSty
     ui->setupUi(this);
     if (Reliquiae::active()) {
         ui->label_alerts->setStyleSheet({});
+        ui->tabWidget->setDocumentMode(true);
+        ui->tabWidget->tabBar()->setExpanding(false);
+        ui->tabWidget->tabBar()->setDrawBase(false);
         Reliquiae::trackLayout(ui->tabWidget);
     }
     QSettings settings;

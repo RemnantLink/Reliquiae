@@ -13,11 +13,13 @@
 #include <qt/addresstablemodel.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
+#include <qt/reliquiaestyle.h>
 #include <qt/platformstyle.h>
 #include <qt/walletmodel.h>
 
 #include <QApplication>
 #include <QClipboard>
+#include <QFontDatabase>
 
 #include <policy/policy.h>
 #include <chainparams.h>
@@ -46,6 +48,37 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
     // just a label for displaying bitcoin address(es)
     ui->payTo_is->setFont(GUIUtil::fixedPitchFont());
 
+    if (Reliquiae::active()) {
+        ui->payTo->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        ui->payTo->setToolTip(tr("The recipient’s address on this test network"));
+        ui->payToLabel->setText(tr("Pay &to"));
+        ui->labellLabel->setText(tr("&Label"));
+        ui->amountLabel->setText(tr("A&mount"));
+        for (auto* caption : {ui->payToLabel, ui->labellLabel, ui->amountLabel}) {
+            caption->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        }
+        ui->gridLayout->setColumnMinimumWidth(0, 146);
+        ui->gridLayout->setContentsMargins(0, 0, 0, 0);
+        ui->gridLayout->setVerticalSpacing(13);
+        ui->payToLayout->setSpacing(10);
+        ui->addressBookButton->setText(tr("Address book"));
+        ui->addressBookButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        ui->pasteButton->setAccessibleName(tr("Paste address"));
+        ui->deleteButton->setAccessibleName(tr("Remove recipient"));
+        ui->useAvailableBalanceButton->setText(tr("Use available"));
+        ui->useAvailableBalanceButton->setProperty("link", true);
+        ui->checkboxSubtractFeeFromAmount->setToolTip(tr("Split the network fee between the selected recipients."));
+        ui->line->hide();
+        actions = new QHBoxLayout;
+        ui->gridLayout->addLayout(actions, 4, 1);
+        actions->addWidget(ui->checkboxSubtractFeeFromAmount);
+        actions->setSpacing(20);
+        actions->addStretch();
+        ui->horizontalLayoutAmount->addStretch();
+        ui->horizontalLayoutAmount->setStretch(1, 0);
+        ui->payAmount->setMinimumWidth(310);
+    }
+
     // Connect signals
     connect(ui->payAmount, &BitcoinAmountField::valueChanged, this, &SendCoinsEntry::payAmountChanged);
     connect(ui->checkboxSubtractFeeFromAmount, &QCheckBox::toggled, this, &SendCoinsEntry::subtractFeeFromAmountChanged);
@@ -54,6 +87,13 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
     connect(ui->deleteButton_is, &QPushButton::clicked, this, &SendCoinsEntry::deleteClicked);
     connect(ui->deleteButton_s, &QPushButton::clicked, this, &SendCoinsEntry::deleteClicked);
     connect(ui->useAvailableBalanceButton, &QPushButton::clicked, this, &SendCoinsEntry::useAvailableBalanceClicked);
+}
+
+void SendCoinsEntry::setRecipientActions(QPushButton* add, bool removable)
+{
+    if (!actions) return;
+    if (add && actions->indexOf(add) < 0) actions->insertWidget(1, add);
+    ui->deleteButton->setVisible(removable);
 }
 
 SendCoinsEntry::~SendCoinsEntry()
@@ -83,6 +123,7 @@ void SendCoinsEntry::on_addressBookButton_clicked()
 void SendCoinsEntry::on_payTo_textChanged(const QString &address)
 {
     updateLabel(address);
+    Q_EMIT addressChanged();
 }
 
 void SendCoinsEntry::setModel(WalletModel *_model)
@@ -187,13 +228,14 @@ bool SendCoinsEntry::validate(interfaces::Node& node)
 
 SendAssetsRecipient SendCoinsEntry::getValue()
 {
-    recipient.address = ui->payTo->text();
-    recipient.label = ui->addAsLabel->text();
-    std::tie(recipient.asset, recipient.asset_amount) = ui->payAmount->fullValue();
-    recipient.message = ui->messageTextLabel->text();
-    recipient.fSubtractFeeFromAmount = (ui->checkboxSubtractFeeFromAmount->checkState() == Qt::Checked);
+    auto result = recipient;
+    result.address = ui->payTo->text();
+    result.label = ui->addAsLabel->text();
+    std::tie(result.asset, result.asset_amount) = ui->payAmount->fullValue();
+    result.message = ui->messageTextLabel->text();
+    result.fSubtractFeeFromAmount = (ui->checkboxSubtractFeeFromAmount->checkState() == Qt::Checked);
 
-    return recipient;
+    return result;
 }
 
 QWidget *SendCoinsEntry::setupTabChain(QWidget *prev)
@@ -219,9 +261,9 @@ void SendCoinsEntry::setValue(const SendAssetsRecipient &value)
 
         ui->addAsLabel->clear();
         ui->payTo->setText(recipient.address); // this may set a label from addressbook
-        if (!recipient.label.isEmpty()) // if a label had been set from the addressbook, don't overwrite with an empty label
-            ui->addAsLabel->setText(recipient.label);
-        ui->payAmount->setFullValue(recipient.asset, recipient.asset_amount);
+        if (!value.label.isEmpty()) // if a label had been set from the addressbook, don't overwrite with an empty label
+            ui->addAsLabel->setText(value.label);
+        ui->payAmount->setFullValue(value.asset, value.asset_amount);
     }
 }
 

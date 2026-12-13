@@ -20,6 +20,7 @@
 #include <interfaces/node.h>
 #include <key_io.h>
 #include <policy/policy.h>
+#include <pq_key.h>
 #include <wallet/wallet.h>
 
 #include <QApplication>
@@ -411,6 +412,13 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
     unsigned int nBytesInputs   = 0;
     unsigned int nQuantity      = 0;
     bool fWitness               = false;
+    bool all_hybrid = Params().GetConsensus().hybrid_spends;
+    CScript hybrid_script;
+    static const auto hybrid_bytes = [] {
+        CTxInWitness witness;
+        witness.scriptWitness = pq::SpendWitness();
+        return GetSerializeSize(witness);
+    }();
 
     std::vector<COutPoint> vCoinControl;
     m_coin_control.ListSelected(vCoinControl);
@@ -438,7 +446,12 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
         CTxDestination address;
         int witnessversion = 0;
         std::vector<unsigned char> witnessprogram;
-        if (out.txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram))
+        const bool hybrid = Params().GetConsensus().hybrid_spends && hybrid::IsProgram(out.txout.scriptPubKey);
+        all_hybrid &= hybrid;
+        if (hybrid) {
+            hybrid_script = out.txout.scriptPubKey;
+            nBytesInputs += GetSerializeSize(CTxIn{}) + (hybrid_bytes + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR;
+        } else if (out.txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram))
         {
             nBytesInputs += (32 + 4 + 1 + (107 / WITNESS_SCALE_FACTOR) + 4);
             fWitness = true;
@@ -476,6 +489,27 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
             if (nAmount - nPayAmount == 0)
                 nBytes -= 34;
 
+        // For ordinary explicit pqh payments estimate with actual Elements
+        // serialization, including the fee output and empty output proofs.
+        unsigned int change_size = 34;
+        if (all_hybrid) {
+            CMutableTransaction estimate;
+            estimate.vin.resize(nQuantity);
+            const auto vsize = [&] {
+                const auto weight = GetSerializeSize(estimate) * WITNESS_SCALE_FACTOR +
+                    nQuantity * hybrid_bytes + estimate.vout.size() * GetSerializeSize(CTxOutWitness{});
+                return GetVirtualTransactionSize(weight, 0, 0);
+            };
+            const CTxOut output(::policyAsset, 0, hybrid_script);
+            estimate.vout.resize(std::max(1, payAmounts.size()), output);
+            estimate.vout.emplace_back(::policyAsset, 0, CScript{});
+            const auto no_change = vsize();
+            estimate.vout.push_back(output);
+            const auto with_change = vsize();
+            change_size = with_change - no_change;
+            nBytes = fSubtractFeeFromAmount && nAmount == nPayAmount ? no_change : with_change;
+        }
+
         // Fee
         nPayFee = model->wallet().getMinimumFee(nBytes, m_coin_control, nullptr /* returned_target */, nullptr /* reason */);
 
@@ -495,12 +529,12 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
                     nPayFee += nChange;
                     nChange = 0;
                     if (CoinControlDialog::fSubtractFeeFromAmount)
-                        nBytes -= 34; // we didn't detect lack of change above
+                        nBytes -= change_size; // we didn't detect lack of change above
                 }
             }
 
             if (nChange == 0 && !CoinControlDialog::fSubtractFeeFromAmount)
-                nBytes -= 34;
+                nBytes -= change_size;
         }
 
         // after fee

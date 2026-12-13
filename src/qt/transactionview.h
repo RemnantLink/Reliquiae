@@ -37,6 +37,7 @@ public:
     explicit TransactionView(const PlatformStyle *platformStyle, QWidget *parent = nullptr);
     ~TransactionView();
 
+    void setPrivacy(bool masked);
     void setModel(WalletModel *model);
 
     // Date ranges for filter

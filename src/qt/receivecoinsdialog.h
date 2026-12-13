@@ -15,6 +15,7 @@
 #include <QPoint>
 #include <QVariant>
 
+class QLabel;
 class PlatformStyle;
 class WalletModel;
 
@@ -58,6 +59,10 @@ private:
     QAction* copyAmountAction;
     const PlatformStyle *platformStyle;
 
+    void setupHybridForm();
+    void updateHybridType();
+    QLabel* typeHint{nullptr};
+    QLabel* typeTag{nullptr};
     QModelIndex selectedRow();
     void copyColumnToClipboard(int column);
 

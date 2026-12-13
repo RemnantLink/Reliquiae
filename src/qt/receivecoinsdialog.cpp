@@ -13,6 +13,8 @@
 #include <qt/platformstyle.h>
 #include <qt/receiverequestdialog.h>
 #include <qt/recentrequeststablemodel.h>
+#include <qt/reliquiaestyle.h>
+#include <chainparams.h>
 #include <qt/walletmodel.h>
 
 #include <QAction>
@@ -63,6 +65,10 @@ ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWid
     tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView->setSelectionMode(QAbstractItemView::ContiguousSelection);
 
+    if (Params().GetConsensus().hybrid_spends) {
+        setupHybridForm();
+        return;
+    }
     QSettings settings;
     if (!tableView->horizontalHeader()->restoreState(settings.value("RecentRequestsViewHeaderState").toByteArray())) {
         tableView->setColumnWidth(RecentRequestsTableModel::Date, DATE_COLUMN_WIDTH);
@@ -73,6 +79,81 @@ ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWid
         tableView->horizontalHeader()->setStretchLastSection(true);
 #endif
     }
+}
+
+void ReceiveCoinsDialog::setupHybridForm()
+{
+    using namespace Reliquiae;
+    ui->label_2->setText(tr("&Label"));
+    ui->label_2->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    ui->gridLayout->setColumnMinimumWidth(0, 146);
+    ui->gridLayout->setColumnStretch(2, 1);
+    ui->gridLayout->setHorizontalSpacing(12);
+    ui->gridLayout->setVerticalSpacing(16);
+    ui->gridLayout->addWidget(ui->label_7, 5, 0);
+    ui->label_7->setText(tr("Address type"));
+    ui->label_7->setBuddy(ui->addressType);
+    ui->addressType->setAccessibleName(ui->label_7->text());
+    ui->addressType->setFocusPolicy(Qt::NoFocus);
+    ui->addressType->setAttribute(Qt::WA_TransparentForMouseEvents);
+    ui->addressType->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    typeTag = label(tr("pqh · v3 · Bech32m"), "tag");
+    ui->horizontalLayout_6->setSpacing(10);
+    ui->horizontalLayout_6->insertWidget(2, typeTag, 0, Qt::AlignVCenter);
+    typeHint = label({}, "muted");
+    typeHint->setWordWrap(true);
+    ui->gridLayout->addWidget(typeHint, 6, 2);
+    ui->receiveButton->setText(tr("+  &Create receiving address"));
+    ui->receiveButton->setIcon({});
+    ui->clearButton->setIcon({});
+    ui->horizontalLayout->setSpacing(20);
+    ui->verticalLayout->removeItem(ui->verticalSpacer_2);
+    delete ui->verticalSpacer_2;
+    ui->frame->setProperty("flush", true);
+    ui->verticalLayout_2->setContentsMargins(0, 0, 0, 0);
+    ui->verticalLayout_2->setSpacing(0);
+    ui->label_6->setText(tr("Requested payments"));
+    ui->label_6->setProperty("heading", true);
+    ui->showRequestButton->setText(tr("Show request"));
+    ui->showRequestButton->setIcon({});
+    ui->removeRequestButton->setProperty("flat", true);
+    ui->removeRequestButton->setIcon({});
+    auto* row = ui->horizontalLayout_2;
+    ui->verticalLayout_2->removeItem(row);
+    row->removeItem(ui->horizontalSpacer_2);
+    row->insertSpacerItem(0, ui->horizontalSpacer_2);
+    row->insertWidget(0, ui->label_6);
+    row->setContentsMargins(26, 10, 26, 10);
+    ui->verticalLayout_2->insertLayout(0, row);
+    auto* table = ui->recentRequestsView;
+    table->setAlternatingRowColors(false);
+    table->setShowGrid(false);
+    table->setTextElideMode(Qt::ElideMiddle);
+    table->verticalHeader()->setDefaultSectionSize(44);
+    table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    table->horizontalHeader()->setMinimumHeight(40);
+    table->horizontalHeader()->setStretchLastSection(false);
+    copyMessageAction->setVisible(false);
+    copyAmountAction->setVisible(false);
+}
+
+void ReceiveCoinsDialog::updateHybridType()
+{
+    const bool available = model->wallet().hybridEnabled();
+    ui->addressType->clear();
+    if (available) {
+        ui->addressType->addItem(Reliquiae::icon(Reliquiae::Symbol::Shield, Reliquiae::accent()),
+            tr("Hybrid (Schnorr + ML-DSA-65)"), int(OutputType::BECH32M));
+    } else {
+        ui->addressType->addItem(tr("Unavailable"));
+    }
+    typeTag->setVisible(available);
+    typeHint->setText(available ? tr("New addresses start with rpq1r. Spending requires both signatures.") :
+        tr("Open a pqh descriptor wallet to create hybrid receiving addresses."));
+    ui->addressType->setToolTip(available ? typeTag->text() : typeHint->text());
+    ui->addressType->setItemData(0, ui->addressType->toolTip(), Qt::ToolTipRole);
+    // addRow tries the cache first, then requests an unlock to replenish it.
+    ui->receiveButton->setEnabled(available);
 }
 
 void ReceiveCoinsDialog::setModel(WalletModel *_model)
@@ -92,6 +173,16 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
         connect(tableView->selectionModel(),
             &QItemSelectionModel::selectionChanged, this,
             &ReceiveCoinsDialog::recentRequestsView_selectionChanged);
+
+        if (typeHint) {
+            tableView->setColumnWidth(RecentRequestsTableModel::Date, 260);
+            tableView->setColumnWidth(RecentRequestsTableModel::Label, 220);
+            tableView->setColumnWidth(RecentRequestsTableModel::Type, 170);
+            tableView->horizontalHeader()->setSectionResizeMode(RecentRequestsTableModel::Address, QHeaderView::Stretch);
+            connect(model, &WalletModel::canGetAddressesChanged, this, &ReceiveCoinsDialog::updateHybridType);
+            updateHybridType();
+            return;
+        }
 
         // Populate address type dropdown and select default
         auto add_address_type = [&](OutputType type, const QString& text, const QString& tooltip) {
@@ -120,7 +211,7 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
 ReceiveCoinsDialog::~ReceiveCoinsDialog()
 {
     QSettings settings;
-    settings.setValue("RecentRequestsViewHeaderState", ui->recentRequestsView->horizontalHeader()->saveState());
+    if (!typeHint) settings.setValue("RecentRequestsViewHeaderState", ui->recentRequestsView->horizontalHeader()->saveState());
     delete ui;
 }
 
@@ -155,6 +246,10 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     if(!model || !model->getOptionsModel() || !model->getAddressTableModel() || !model->getRecentRequestsTableModel())
         return;
 
+    if (typeHint && !model->wallet().hybridEnabled()) {
+        updateHybridType();
+        return;
+    }
     QString address;
     QString label = ui->reqLabel->text();
     /* Generate new receiving address */
@@ -164,6 +259,10 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     switch(model->getAddressTableModel()->getEditStatus())
     {
     case AddressTableModel::EditStatus::OK: {
+        if (typeHint && !RecentRequestsTableModel::isHybridAddress(address)) {
+            QMessageBox::critical(this, windowTitle(), tr("Expected a native v3 receiving address for this network."));
+            return;
+        }
         // Success
         SendCoinsRecipient info(address, label,
             ui->reqAmount->value(), ui->reqMessage->text());

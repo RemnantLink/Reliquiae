@@ -5,6 +5,8 @@
 
 #include <config/bitcoin-config.h>
 
+#include <algorithm>
+
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -18,6 +20,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QStyle>
 #include <QTabBar>
@@ -148,7 +151,7 @@ public:
             if (widget->property("widePage") != QVariant(m.control == 40)) {
                 widget->setProperty("widePage", m.control == 40);
                 for (auto* control : widget->findChildren<QWidget*>()) {
-                    if (qobject_cast<QLineEdit*>(control) || qobject_cast<QComboBox*>(control) || qobject_cast<QAbstractSpinBox*>(control)) {
+                    if (qobject_cast<QScrollArea*>(control) || control->objectName() == "labelBalance" || qobject_cast<QLineEdit*>(control) || qobject_cast<QComboBox*>(control) || qobject_cast<QAbstractSpinBox*>(control)) {
                         repolish(control);
                     }
                 }
@@ -158,17 +161,30 @@ public:
             if (widget->objectName() == "OverviewPage") {
                 if (auto* grid = widget->findChild<QHBoxLayout*>("horizontalLayout")) {
                     grid->setSpacing(m.gap);
+                    if (auto* left = widget->findChild<QVBoxLayout*>("verticalLayout_2")) left->setSpacing(m.gap);
                     grid->setStretch(0, m.control == 36 ? 43 : 42);
                     grid->setStretch(1, m.control == 36 ? 57 : 58);
                 }
             }
+            if (widget->objectName() == "SendCoinsDialog") {
+                if (auto* area = widget->findChild<QScrollArea*>("scrollArea")) {
+                    const int inset = m.padding - 4;
+                    area->widget()->layout()->setContentsMargins(inset, inset, inset, inset);
+                }
+                if (auto* grid = widget->findChild<QVBoxLayout*>("entries")) {
+                    for (int i = 0; i < grid->count(); ++i) {
+                        auto* fields = grid->itemAt(i)->widget()->findChild<QGridLayout*>("gridLayout");
+                        if (fields) fields->setVerticalSpacing(m.control == 36 ? 12 : 18);
+                    }
+                }
+            }
             for (auto* frame : widget->findChildren<QFrame*>(QString(), Qt::FindDirectChildrenOnly)) {
-                if (frame->property("card").toBool() && frame->layout()) {
-                    frame->layout()->setContentsMargins(m.padding, m.padding, m.padding, m.padding);
+                if (frame->property("card").toBool() && frame->layout() && !frame->property("flush").toBool()) {
+                    frame->layout()->setContentsMargins(m.padding, m.padding, m.padding, frame->objectName() == "frame_2" ? 8 : m.padding);
                 }
             }
             for (auto* button : widget->findChildren<QPushButton*>()) {
-                if (!button->text().isEmpty() && button->maximumHeight() >= m.control) button->setMinimumHeight(m.control);
+                if (!button->property("link").toBool() && !button->property("flat").toBool() && !button->text().isEmpty() && button->maximumHeight() >= m.control) button->setMinimumHeight(m.control);
             }
         }
         return false;
@@ -184,6 +200,25 @@ QPixmap draw(Symbol symbol, const QColor& color)
     p.scale(2, 2);
     p.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     switch (symbol) {
+    case Symbol::Shield:
+        p.drawPolygon(QPolygon({{12, 2}, {21, 6}, {20, 15}, {17, 19}, {12, 22}, {7, 19}, {4, 15}, {3, 6}}));
+        p.drawPolyline(QPolygon({{8, 12}, {11, 15}, {16, 9}}));
+        break;
+    case Symbol::Eye:
+        p.drawPolygon(QPolygon({{1, 12}, {7, 6}, {12, 5}, {17, 6}, {23, 12}, {17, 18}, {12, 19}, {7, 18}}));
+        p.drawEllipse(QPoint(12, 12), 3, 3);
+        break;
+    case Symbol::People:
+        p.drawEllipse(QPoint(9, 7), 4, 4);
+        p.drawArc(2, 14, 14, 14, 0, 180*16);
+        p.drawArc(14, 4, 6, 6, -80*16, 160*16);
+        p.drawArc(12, 14, 10, 10, 0, 80*16);
+        break;
+    case Symbol::Pen:
+        p.drawPolygon(QPolygon({{2, 21}, {3, 16}, {17, 2}, {22, 7}, {8, 21}}));
+        p.drawLine(13, 6, 18, 11);
+        p.drawLine(13, 21, 22, 21);
+        break;
     case Symbol::Overview:
         for (int x : {3, 14}) {
             for (int y : {3, 14}) p.drawRect(x, y, 7, 7);
@@ -251,6 +286,8 @@ static void updateBrand(QWidget* bar)
     flask->setPixmap(draw(Symbol::Flask, colors->accent).scaled(16, 16, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
+QColor line() { return colors->line; }
+QColor tint(bool incoming) { return incoming ? colors->mint : colors->tint; }
 QColor surface() { return colors->surface; }
 QColor accent() { return colors->accent; }
 QColor success() { return colors->success; }
@@ -320,8 +357,104 @@ void stylePage(QWidget* page, const QString& heading)
     }
 }
 
-QIcon icon(Symbol symbol)
+QLabel* label(const QString& text, const char* role)
 {
+    auto* result = new QLabel;
+    result->setTextFormat(Qt::PlainText);
+    result->setText(text);
+    if (role) result->setProperty(role, true);
+    return result;
+}
+
+QFrame* divider()
+{
+    auto* frame = new QFrame;
+    frame->setObjectName("divider");
+    frame->setFixedHeight(1);
+    return frame;
+}
+
+QHBoxLayout* pageHeading(QWidget* page, const QString& heading)
+{
+    trackLayout(page);
+    auto* row = new QHBoxLayout;
+    auto* title = label(heading);
+    title->setMinimumHeight(36);
+    title->setObjectName("pageHeading");
+    row->addWidget(title);
+    row->addStretch();
+    static_cast<QVBoxLayout*>(page->layout())->insertLayout(0, row);
+    return row;
+}
+
+QVBoxLayout* paymentSheet(QDialog* dialog, const QString& heading, bool receive)
+{
+    dialog->setWindowTitle(title(heading));
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setWindowFlag(Qt::FramelessWindowHint);
+    dialog->setAttribute(Qt::WA_TranslucentBackground);
+    auto* root = new QVBoxLayout(dialog);
+    root->setContentsMargins(0, 0, 0, 0);
+    auto* card = new QFrame;
+    card->setObjectName("paymentSheet");
+    root->addWidget(card);
+    auto* body = new QVBoxLayout(card);
+    body->setContentsMargins(26, 26, 26, 26);
+    body->setSpacing(20);
+    card->setMinimumSize(630, receive ? 518 : 576);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(10);
+    auto* arrow = new QLabel;
+    arrow->setPixmap(icon(receive ? Symbol::Receive : Symbol::Send, accent()).pixmap(22));
+    arrow->setFixedWidth(22);
+    row->addWidget(arrow);
+    row->addWidget(label(heading, "dialogTitle"), 1);
+    auto* close = new QPushButton("×");
+    close->setProperty("flat", true);
+    close->setAccessibleName(QObject::tr("Close"));
+    close->setAutoDefault(false);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    row->addWidget(close);
+    body->addLayout(row);
+
+    if (dialog->parentWidget()) {
+        auto* window = dialog->parentWidget()->window();
+        auto* scrim = new QFrame(window);
+        scrim->setObjectName("bgWidget");
+        scrim->setGeometry(window->rect());
+        scrim->show();
+        QObject::connect(dialog, &QDialog::finished, scrim, &QWidget::hide);
+        QObject::connect(dialog, &QObject::destroyed, scrim, &QObject::deleteLater);
+    }
+    return body;
+}
+
+QFrame* addressBox(QLabel* address, const QString& caption)
+{
+    auto* box = new QFrame;
+    box->setObjectName("addressBox");
+    box->setMinimumHeight(78);
+    auto* layout = new QVBoxLayout(box);
+    layout->setContentsMargins(16, 16, 16, 16);
+    layout->setSpacing(9);
+    layout->addWidget(label(caption, "muted"));
+    if (address->objectName().isEmpty()) address->setObjectName("reviewAddress");
+    address->setTextFormat(Qt::PlainText);
+    address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPixelSize(13);
+    address->setFont(font);
+    address->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
+    address->setAccessibleName(caption);
+    address->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    address->setMinimumHeight(std::max(20, address->fontMetrics().height()));
+    layout->addWidget(address);
+    return box;
+}
+
+QIcon icon(Symbol symbol, const QColor& color)
+{
+    if (color.isValid()) return QIcon(draw(symbol, color));
     QIcon result;
     result.addPixmap(draw(symbol, colors->muted));
     result.addPixmap(draw(symbol, colors->accent), QIcon::Normal, QIcon::On);

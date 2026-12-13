@@ -13,6 +13,7 @@
 #include <QTimer>
 
 class ClientModel;
+class QLabel;
 class PlatformStyle;
 class SendCoinsEntry;
 class SendCoinsRecipient;
@@ -56,6 +57,7 @@ public Q_SLOTS:
     void accept() override;
     SendCoinsEntry *addEntry();
     void updateTabsAndLabels();
+    void setPrivacy(bool masked);
     void setBalance(const interfaces::WalletBalances& balances);
 
 Q_SIGNALS:
@@ -71,6 +73,14 @@ private:
     bool fNewRecipientAllowed;
     bool fFeeMinimized;
     const PlatformStyle *platformStyle;
+
+    bool m_masked{false};
+    QTimer m_preview_timer;
+    QLabel *m_fee_detail{nullptr}, *m_fee_value{nullptr}, *m_witness{nullptr}, *m_total{nullptr};
+    void setupPayment();
+    void previewPayment();
+    void showPayment(const std::optional<WalletModelTransaction::Payment>& payment);
+    int confirmPayment(bool enable_send, bool show_unsigned);
 
     // Copy PSBT to clipboard and offer to save it.
     void presentPSBT(PartiallySignedTransaction& psbt);

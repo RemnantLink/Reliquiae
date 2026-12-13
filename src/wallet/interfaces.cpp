@@ -4,7 +4,10 @@
 
 #include <interfaces/wallet.h>
 
+#include <chainparams.h>
 #include <consensus/amount.h>
+#include <script/descriptor.h>
+#include <wallet/scriptpubkeyman.h>
 #include <interfaces/chain.h>
 #include <interfaces/handler.h>
 #include <policy/fees.h>
@@ -475,9 +478,18 @@ public:
     bool hasExternalSigner() override { return m_wallet->IsWalletFlagSet(WALLET_FLAG_EXTERNAL_SIGNER); }
     bool privateKeysDisabled() override { return m_wallet->IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS); }
     bool taprootEnabled() override {
-        if (m_wallet->IsLegacy()) return false;
+        if (Params().GetConsensus().hybrid_spends || m_wallet->IsLegacy()) return false;
         auto spk_man = m_wallet->GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/false);
         return spk_man != nullptr;
+    }
+    bool hybridEnabled() override
+    {
+        if (!Params().GetConsensus().hybrid_spends) return false;
+        LOCK(m_wallet->cs_wallet);
+        auto* manager = dynamic_cast<DescriptorScriptPubKeyMan*>(m_wallet->GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/false));
+        if (!manager) return false;
+        LOCK(manager->cs_desc_man);
+        return manager->GetWalletDescriptor().descriptor->IsHybrid();
     }
     OutputType getDefaultAddressType() override { return m_wallet->m_default_address_type; }
     CAmount getDefaultMaxTxFee() override { return m_wallet->m_default_max_tx_fee; }

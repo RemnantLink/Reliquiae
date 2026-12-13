@@ -17,6 +17,7 @@
 #include <interfaces/wallet.h>
 #include <support/allocators/secure.h>
 
+#include <optional>
 #include <vector>
 
 #include <QObject>
@@ -105,6 +106,8 @@ public:
     // prepare transaction for getting txfee before sending coins
     SendCoinsReturn prepareTransaction(WalletModelTransaction &transaction, wallet::BlindDetails *blind_details, const wallet::CCoinControl& coinControl);
 
+    std::optional<WalletModelTransaction::Payment> previewPayment(const QList<SendAssetsRecipient>& recipients, wallet::CCoinControl control);
+
     // Send coins to a list of recipients
     SendCoinsReturn sendCoins(WalletModelTransaction &transaction, wallet::BlindDetails *blind_details);
 
@@ -161,6 +164,7 @@ public:
     uint256 getLastBlockProcessed() const;
 
 private:
+    SendCoinsReturn preparePayment(WalletModelTransaction& transaction, wallet::BlindDetails* blind_details, const wallet::CCoinControl& control, bool preview);
     std::unique_ptr<interfaces::Wallet> m_wallet;
     std::unique_ptr<interfaces::Handler> m_handler_unload;
     std::unique_ptr<interfaces::Handler> m_handler_status_changed;

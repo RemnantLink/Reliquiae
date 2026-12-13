@@ -10,6 +10,8 @@
 #include <QStackedWidget>
 
 class WalletModel;
+class QPushButton;
+class QHBoxLayout;
 class PlatformStyle;
 
 namespace interfaces {
@@ -50,6 +52,7 @@ public:
     QWidget *setupTabChain(QWidget *prev);
 
     void setFocus();
+    void setRecipientActions(QPushButton* add, bool removable);
 
 public Q_SLOTS:
     void clear();
@@ -59,6 +62,7 @@ Q_SIGNALS:
     void removeEntry(SendCoinsEntry *entry);
     void useAvailableBalance(SendCoinsEntry* entry);
     void payAmountChanged();
+    void addressChanged();
     void subtractFeeFromAmountChanged();
 
 private Q_SLOTS:
@@ -75,6 +79,7 @@ protected:
     void changeEvent(QEvent* e) override;
 
 private:
+    QHBoxLayout* actions{nullptr};
     SendAssetsRecipient recipient;
     Ui::SendCoinsEntry *ui;
     WalletModel *model;

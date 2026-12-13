@@ -61,6 +61,13 @@ bool QRImageWidget::setQR(const QString& data, const QString& text)
     }
     QRcode_free(code);
 
+    if (text.isEmpty()) {
+        // Keep the quiet zone and use an integer number of pixels per module.
+        const int scale = std::max(1, width() / qrImage.width());
+        setPixmap(QPixmap::fromImage(qrImage.scaled(qrImage.size() * scale)));
+        return true;
+    }
+
     // Elements: Hack to get QR address to print right
     const size_t MORE_WIDTH = 80;
 

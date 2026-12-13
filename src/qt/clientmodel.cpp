@@ -14,6 +14,7 @@
 #include <interfaces/handler.h>
 #include <interfaces/node.h>
 #include <net.h>
+#include <net_processing.h>
 #include <netbase.h>
 #include <util/system.h>
 #include <util/threadnames.h>
@@ -115,6 +116,24 @@ int64_t ClientModel::getHeaderTipTime() const
         }
     }
     return cachedBestHeaderTime;
+}
+
+std::optional<ClientModel::PeerProtection> ClientModel::peerProtection() const
+{
+    interfaces::Node::NodesStats stats;
+    if (!m_node.getNodesStats(stats)) return std::nullopt;
+    PeerProtection result;
+    for (const auto& entry : stats) {
+        const auto& peer = std::get<0>(entry);
+        ++result.peers;
+        if (peer.pq) ++result.pq;
+        if (!peer.nVersion || peer.transport_protocol_type == "detecting") {
+            ++result.pending;
+        } else if (peer.pq_verified) {
+            ++result.verified;
+        }
+    }
+    return result;
 }
 
 int ClientModel::getNumBlocks() const

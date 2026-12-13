@@ -73,8 +73,9 @@ WalletView::WalletView(WalletModel* wallet_model, const PlatformStyle* _platform
     usedReceivingAddressesPage->setModel(walletModel->getAddressTableModel());
 
     if (Reliquiae::active()) {
-        Reliquiae::stylePage(overviewPage, tr("Overview"));
-        Reliquiae::stylePage(sendCoinsPage, tr("Send"));
+        connect(this, &WalletView::setPrivacy, sendCoinsPage, &SendCoinsDialog::setPrivacy);
+        connect(this, &WalletView::setPrivacy, transactionView, &TransactionView::setPrivacy);
+        connect(this, &WalletView::setPrivacy, this, [this](bool masked) { m_masked = masked; });
         Reliquiae::stylePage(receiveCoinsPage, tr("Receive"));
         Reliquiae::stylePage(transactionsPage, tr("Transactions"));
         for (auto* frame : receiveCoinsPage->findChildren<QFrame*>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -139,7 +140,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
 void WalletView::processNewTransaction(const QModelIndex& parent, int start, int /*end*/)
 {
     // Prevent balloon-spam when initial block download is in progress
-    if (!clientModel || clientModel->node().isInitialBlockDownload()) {
+    if (m_masked || !clientModel || clientModel->node().isInitialBlockDownload()) {
         return;
     }
 

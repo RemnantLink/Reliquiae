@@ -182,6 +182,27 @@ bool WalletModel::validateAddress(const QString &address)
 
 WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransaction &transaction, wallet::BlindDetails *blind_details, const CCoinControl& coinControl)
 {
+    return preparePayment(transaction, blind_details, coinControl, false);
+}
+
+std::optional<WalletModelTransaction::Payment> WalletModel::previewPayment(const QList<SendAssetsRecipient>& recipients, CCoinControl control)
+{
+    if (recipients.isEmpty() || !wallet().hybridEnabled()) return std::nullopt;
+    // A native v3 change template keeps live estimates from consuming the
+    // keypool. Only the summary escapes this unsigned, throwaway calculation.
+    if (control.destChange.empty()) {
+        const WitnessUnknown change{3, 32, {}, {}};
+        control.destChange[::policyAsset] = change;
+        for (const auto& recipient : recipients) control.destChange[recipient.asset] = change;
+    }
+    WalletModelTransaction draft(recipients);
+    wallet::BlindDetails blind;
+    if (preparePayment(draft, &blind, control, true).status != OK) return std::nullopt;
+    return draft.payment(wallet());
+}
+
+WalletModel::SendCoinsReturn WalletModel::preparePayment(WalletModelTransaction& transaction, wallet::BlindDetails* blind_details, const CCoinControl& coinControl, bool preview)
+{
     CAmountMap total;
     bool fSubtractFeeFromAmount = false;
     QList<SendCoinsRecipient> recipients = transaction.getRecipients();
@@ -240,8 +261,9 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
 
         auto& newTx = transaction.getWtx();
         std::vector<CAmount> out_amounts;
-        newTx = m_wallet->createTransaction(vecSend, coinControl, !wallet().privateKeysDisabled() /* sign */, nChangePosRet, nFeeRequired, blind_details, error);
+        newTx = m_wallet->createTransaction(vecSend, coinControl, !preview && !wallet().privateKeysDisabled() /* sign */, nChangePosRet, nFeeRequired, blind_details, error);
         transaction.setTransactionFee(nFeeRequired);
+        transaction.setChangePosition(nChangePosRet);
         if (fSubtractFeeFromAmount && newTx) {
             if(blind_details) {
                 out_amounts = blind_details->o_amounts;
@@ -257,7 +279,7 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
             {
                 return SendCoinsReturn(AmountWithFeeExceedsBalance);
             }
-            Q_EMIT message(tr("Send Coins"), QString::fromStdString(error.translated),
+            if (!preview) Q_EMIT message(tr("Send Coins"), QString::fromStdString(error.translated),
                 CClientUIInterface::MSG_ERROR);
             return TransactionCreationFailed;
         }

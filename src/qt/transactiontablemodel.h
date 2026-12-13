@@ -74,6 +74,9 @@ public:
         StatusRole,
         /** Unprocessed icon */
         RawDecorationRole,
+        ActivityAmountRole,
+        ActivityTextRole,
+        ActivityOutputsRole,
     };
 
     int rowCount(const QModelIndex &parent) const override;

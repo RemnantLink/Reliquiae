@@ -16,6 +16,7 @@ class SendAssetsRecipient;
 
 namespace interfaces {
 class Node;
+class Wallet;
 }
 
 /** Data model for a walletmodel transaction. */
@@ -29,7 +30,21 @@ public:
     CTransactionRef& getWtx();
     void setWtx(const CTransactionRef&);
 
-    unsigned int getTransactionSize();
+    unsigned int getTransactionSize() const;
+
+    struct Payment {
+        enum class Inputs { Unknown, Hybrid, Other, Mixed, Peg };
+        Inputs inputs{Inputs::Unknown};
+        size_t count{0};
+        size_t witness_bytes{0};
+        unsigned int vsize{0};
+        bool signed_hybrid{false};
+        bool change{false};
+        CAmount fee{0};
+        CAmountMap total;
+    };
+    Payment payment(interfaces::Wallet& wallet) const;
+    void setChangePosition(int pos) { has_change = pos >= 0; }
 
     void setTransactionFee(const CAmount& newFee);
     CAmount getTransactionFee() const;
@@ -41,6 +56,7 @@ public:
 private:
     QList<SendAssetsRecipient> recipients;
     CTransactionRef wtx;
+    bool has_change{false};
     CAmount fee;
 };
 

@@ -624,6 +624,13 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         return QString::fromStdString(rec->address);
     case LabelRole:
         return walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(rec->address));
+    case ActivityAmountRole:
+        return rec->activity_amount ? QVariant(qint64(*rec->activity_amount)) : QVariant();
+    case ActivityTextRole:
+        if (!rec->activity_amount) return {};
+        return GUIUtil::formatAssetAmount(rec->asset, *rec->activity_amount, walletModel->getOptionsModel()->getDisplayUnit(), BitcoinUnits::SeparatorStyle::NEVER);
+    case ActivityOutputsRole:
+        return rec->activity_outputs;
     case AmountRole:
         return qint64(rec->amount);
     case TxHashRole:

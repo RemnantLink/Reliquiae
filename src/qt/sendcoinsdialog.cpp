@@ -19,6 +19,7 @@
 #include <qt/platformstyle.h>
 #include <qt/sendcoinsentry.h>
 
+#include <assetsdir.h>
 #include <chainparams.h>
 #include <interfaces/node.h>
 #include <key_io.h>
@@ -85,6 +86,7 @@ SendCoinsDialog::SendCoinsDialog(const PlatformStyle *_platformStyle, QWidget *p
         ui->sendButton->setIcon(_platformStyle->SingleColorIcon(":/icons/send"));
     }
 
+    if (Reliquiae::active()) setupPayment();
     GUIUtil::setupAddressWidget(ui->lineEditCoinControlChange, this);
 
     addEntry();
@@ -142,6 +144,219 @@ SendCoinsDialog::SendCoinsDialog(const PlatformStyle *_platformStyle, QWidget *p
     GUIUtil::ExceptionSafeConnect(ui->sendButton, &QPushButton::clicked, this, &SendCoinsDialog::sendButtonClicked);
 }
 
+void SendCoinsDialog::setupPayment()
+{
+    using namespace Reliquiae;
+    auto* heading = pageHeading(this, tr("Send"));
+    ui->labelBalanceName->setText(tr("Available"));
+    ui->labelBalanceName->setProperty("muted", true);
+    ui->labelBalance->setProperty("strong", true);
+    heading->addWidget(ui->labelBalanceName);
+    heading->addWidget(ui->labelBalance);
+    ui->horizontalLayout->removeItem(ui->horizontalLayout_2);
+    delete ui->horizontalLayout_2;
+    ui->clearButton->setText(tr("Clear"));
+    ui->addButton->setText(tr("＋  Add &recipient"));
+    ui->addButton->setProperty("link", true);
+    ui->sendButton->setText(tr("→  R&eview payment"));
+    for (auto* button : {ui->sendButton, ui->addButton, ui->clearButton}) button->setIcon({});
+    ui->horizontalLayout->removeWidget(ui->sendButton);
+    ui->horizontalLayout->addWidget(label(tr("Total")));
+    m_total = label({}, "strong");
+    m_total->setObjectName("paymentTotal");
+    ui->horizontalLayout->addWidget(m_total);
+    ui->horizontalLayout->addSpacing(12);
+    ui->horizontalLayout->addWidget(ui->sendButton);
+    ui->scrollArea->setProperty("card", true);
+    ui->scrollArea->setMinimumHeight(98);
+    ui->scrollArea->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
+    ui->verticalSpacer->changeSize(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
+    ui->verticalLayout_2->setContentsMargins(0, 0, 0, 0);
+    ui->verticalLayout_2->setSpacing(0);
+    ui->entries->setSpacing(24);
+
+    ui->labelFeeHeadline->setText(tr("Transaction fee"));
+    ui->labelFeeHeadline->setProperty("heading", true);
+    ui->checkBoxMinimumFee->hide();
+    ui->labelCustomPerKilobyte->setText(tr("per 1,000 vB"));
+    ui->buttonChooseFee->setText(tr("Change fee  ⌄"));
+    ui->horizontalLayoutFee1->addWidget(ui->buttonChooseFee);
+    ui->verticalSpacerSmartFee->changeSize(0, 0);
+    ui->verticalSpacer_5->changeSize(0, 0);
+    ui->verticalLayoutFee2->removeItem(ui->verticalSpacerFee);
+    delete ui->verticalSpacerFee;
+    ui->verticalLayoutFee2->setSpacing(12);
+    ui->verticalLayoutFee12->addWidget(ui->fallbackFeeWarningLabel);
+    ui->fallbackFeeWarningLabel->setWordWrap(true);
+    ui->fallbackFeeWarningLabel->setText(tr("Fee estimation is unavailable. The recommended setting uses the fallback rate."));
+    ui->verticalLayoutFee2->setContentsMargins(0, 0, 0, 0);
+    auto* row = new QHBoxLayout;
+    m_fee_detail = label({}, "muted");
+    m_fee_detail->setObjectName("feeDetail");
+    m_fee_value = label({}, "strong");
+    m_fee_value->setObjectName("feeValue");
+    row->addWidget(m_fee_detail, 1);
+    row->addWidget(m_fee_value);
+    ui->verticalLayoutFee2->addLayout(row);
+    m_witness = label({}, "notice");
+    m_witness->setWordWrap(true);
+    ui->verticalLayoutFee2->addWidget(m_witness);
+    m_preview_timer.setSingleShot(true);
+    m_preview_timer.setInterval(300);
+    connect(&m_preview_timer, &QTimer::timeout, this, &SendCoinsDialog::previewPayment);
+}
+
+void SendCoinsDialog::setPrivacy(bool masked)
+{
+    m_masked = masked;
+    setBalance(model->wallet().getBalances());
+    coinControlUpdateLabels();
+}
+
+void SendCoinsDialog::previewPayment()
+{
+    if (!model || !fNewRecipientAllowed) return;
+    QList<SendAssetsRecipient> recipients;
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        auto* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+        auto rcp = entry->getValue();
+        if (rcp.asset_amount <= 0 || !model->validateAddress(rcp.address)) return;
+        recipients.append(rcp);
+    }
+    updateCoinControlState();
+    showPayment(model->previewPayment(recipients, *m_coin_control));
+}
+
+static QString inputDescription(WalletModelTransaction::Payment::Inputs inputs)
+{
+    using Inputs = WalletModelTransaction::Payment::Inputs;
+    switch (inputs) {
+    case Inputs::Hybrid: return QObject::tr("Hybrid input witness");
+    case Inputs::Peg: return QObject::tr("Peg input");
+    case Inputs::Mixed: return QObject::tr("Mixed input types");
+    case Inputs::Other: return QObject::tr("Non-hybrid inputs");
+    case Inputs::Unknown: return QObject::tr("Unknown input type");
+    }
+    return {};
+}
+
+void SendCoinsDialog::showPayment(const std::optional<WalletModelTransaction::Payment>& payment)
+{
+    const int unit = model->getOptionsModel()->getDisplayUnit();
+    if (!payment) {
+        m_fee_detail->setText(tr("Enter a recipient and amount for an estimate."));
+        m_fee_value->setText(tr("Estimated fee   Unavailable"));
+        m_total->setText(tr("Unavailable"));
+        m_witness->setText(tr("ⓘ   A hybrid input includes both the Schnorr and ML-DSA-65 signatures."));
+        return;
+    }
+    const auto& p = *payment;
+    const auto rate = QString::number(double(p.fee) / p.vsize, 'g', 6);
+    const auto inputs = p.count == 1 ? tr("1 input") : tr("%1 inputs").arg(p.count);
+    m_fee_detail->setText(tr("%1 vB at %2 sat/vB · %3 %4").arg(QLocale().toString(p.vsize), rate, inputs,
+        p.change ? tr("with change") : tr("without change")));
+    m_fee_value->setText(tr("Estimated fee   %1").arg(m_masked ? QStringLiteral("••••••") : BitcoinUnits::formatWithUnit(unit, p.fee)));
+    m_total->setText(m_masked ? QStringLiteral("••••••") :
+        GUIUtil::formatMultiAssetAmount(p.total, unit, BitcoinUnits::SeparatorStyle::STANDARD, "\n"));
+    m_witness->setText(p.witness_bytes ?
+        (p.count == 1 ? tr("ⓘ   One hybrid input adds a %1-byte witness. The fee includes both signatures.") :
+                        tr("ⓘ   Hybrid input witnesses total %1 bytes. The fee includes both signatures per input."))
+            .arg(QLocale().toString(qulonglong(p.witness_bytes))) : inputDescription(p.inputs));
+}
+
+int SendCoinsDialog::confirmPayment(bool enable_send, bool show_unsigned)
+{
+    using namespace Reliquiae;
+    const auto payment = m_current_transaction->payment(model->wallet());
+    m_preview_timer.stop();
+    showPayment(payment);
+    const int unit = model->getOptionsModel()->getDisplayUnit();
+    QDialog review(this);
+    review.setObjectName("confirmPayment");
+    auto* body = paymentSheet(&review, tr("Confirm payment"), false);
+    auto* recipients = new QWidget;
+    recipients->setObjectName("reviewRecipients");
+    auto* list = new QVBoxLayout(recipients);
+    list->setContentsMargins(0, 0, 0, 0);
+    list->setSpacing(10);
+    if (model->isMultiwallet()) list->addWidget(label(tr("From wallet %1").arg(model->getWalletName()), "muted"));
+    for (const auto& rcp : m_current_transaction->getRecipients()) {
+        auto* name = label(rcp.label.isEmpty() ? tr("Sending") : tr("Sending to %1").arg(rcp.label), "muted");
+        name->setWordWrap(true);
+        list->addWidget(name);
+        auto* amount = new QHBoxLayout;
+        amount->addWidget(label(GUIUtil::formatAssetAmount(rcp.asset, rcp.asset_amount, unit, BitcoinUnits::SeparatorStyle::STANDARD, false), "reviewAmount"));
+        const QString ticker = rcp.asset == Params().GetConsensus().pegged_asset ? BitcoinUnits::shortName(unit) :
+            QString::fromStdString(gAssetsDir.GetIdentifier(rcp.asset));
+        amount->addWidget(label(ticker, "muted"), 1, Qt::AlignBottom);
+        list->addLayout(amount);
+        list->addSpacing(6);
+        list->addWidget(addressBox(label(rcp.address), tr("Recipient")));
+    }
+    recipients->ensurePolished();
+    if (m_current_transaction->getRecipients().size() == 1 && list->sizeHint().height() < 210) {
+        body->addWidget(recipients);
+    } else {
+        auto* scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(recipients);
+        scroll->setFixedHeight(210);
+        body->addWidget(scroll);
+    }
+    auto* facts = new QGridLayout;
+    facts->setVerticalSpacing(14);
+    auto fact = [facts](int row, const QString& caption, const QString& value) {
+        facts->addWidget(label(caption, "muted"), row, 0);
+        facts->addWidget(label(value, "strong"), row, 1, Qt::AlignRight);
+    };
+    fact(0, inputDescription(payment.inputs), payment.witness_bytes ?
+        tr("%1 bytes").arg(QLocale().toString(qulonglong(payment.witness_bytes))) : tr("Unavailable"));
+    fact(1, tr("Transaction size"), tr("%1 vB").arg(QLocale().toString(payment.vsize)));
+    fact(2, tr("Network fee"), BitcoinUnits::formatWithUnit(unit, payment.fee));
+    fact(3, tr("Total deducted"), GUIUtil::formatMultiAssetAmount(payment.total, unit, BitcoinUnits::SeparatorStyle::STANDARD, "\n"));
+    body->addLayout(facts);
+    const bool hybrid = payment.signed_hybrid && enable_send && !model->wallet().hasExternalSigner() && model->wallet().hybridEnabled();
+    auto* note = label(!enable_send ? tr("Create an unsigned transaction for signing separately.") : tr("Check the recipient and fee before sending."), "notice");
+    if (hybrid) {
+        note->setTextFormat(Qt::RichText);
+        note->setText(tr("ⓘ &nbsp; <b>Both signatures will be made.</b> The wallet signs each input with Schnorr and ML-DSA-65 before broadcasting."));
+    }
+    note->setWordWrap(true);
+    body->addWidget(note);
+    body->addWidget(divider());
+    auto* actions = new QHBoxLayout;
+    actions->addStretch();
+    auto* cancel = new QPushButton(tr("Cancel"));
+    cancel->setDefault(true);
+    cancel->setObjectName("cancelPayment");
+    connect(cancel, &QPushButton::clicked, &review, &QDialog::reject);
+    actions->addWidget(cancel);
+    QTimer timer;
+    int delay{SEND_CONFIRM_DELAY};
+    connect(&timer, &QTimer::timeout, &review, [&] {
+        if (--delay == 0) timer.stop();
+    });
+    auto action = [&](const QString& text, QMessageBox::StandardButton result) {
+        auto* button = new QPushButton;
+        button->setProperty("primary", result == QMessageBox::Yes || !enable_send);
+        button->setAutoDefault(false);
+        button->setEnabled(false);
+        button->setText(tr("%1 (%2)").arg(text).arg(SEND_CONFIRM_DELAY));
+        connect(button, &QPushButton::clicked, &review, [&review, result] { review.done(result); });
+        connect(&timer, &QTimer::timeout, button, [button, text, &delay] {
+            if (delay == 0) button->setEnabled(true);
+            button->setText(delay ? tr("%1 (%2)").arg(text).arg(delay) : text);
+        });
+        actions->addWidget(button);
+    };
+    if (show_unsigned || !enable_send) action(tr("Create unsigned"), QMessageBox::Save);
+    if (enable_send) action(hybrid ? tr("↗  Sign and send") : tr("Send"), QMessageBox::Yes);
+    body->addLayout(actions);
+    timer.setTimerType(Qt::PreciseTimer);
+    timer.start(1s);
+    return review.exec();
+}
+
 void SendCoinsDialog::setClientModel(ClientModel *_clientModel)
 {
     this->clientModel = _clientModel;
@@ -169,6 +384,7 @@ void SendCoinsDialog::setModel(WalletModel *_model)
         interfaces::WalletBalances balances = _model->wallet().getBalances();
         setBalance(balances);
         connect(_model, &WalletModel::balanceChanged, this, &SendCoinsDialog::setBalance);
+        if (m_fee_detail) connect(_model, &WalletModel::balanceChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
         connect(_model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &SendCoinsDialog::updateDisplayUnit);
         updateDisplayUnit();
 
@@ -305,6 +521,8 @@ bool SendCoinsDialog::PrepareSendText(QString& question_string, QString& informa
         fNewRecipientAllowed = true;
         return false;
     }
+
+    if (m_fee_detail) return true;
 
     CAmount txFee = m_current_transaction->getTransactionFee();
     int bitcoin_unit = model->getOptionsModel()->getDisplayUnit();
@@ -499,13 +717,19 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
     const QString confirmation = tr("Confirm send coins");
     const bool enable_send{!model->wallet().privateKeysDisabled() || model->wallet().hasExternalSigner()};
     const bool always_show_unsigned{model->getOptionsModel()->getEnablePSBTControls()};
-    auto confirmationDialog = new SendConfirmationDialog(confirmation, question_string, informative_text, detailed_text, SEND_CONFIRM_DELAY, enable_send, always_show_unsigned, this);
-    confirmationDialog->setAttribute(Qt::WA_DeleteOnClose);
-    // TODO: Replace QDialog::exec() with safer QDialog::show().
-    const auto retval = static_cast<QMessageBox::StandardButton>(confirmationDialog->exec());
+    int retval;
+    if (m_fee_detail) {
+        retval = confirmPayment(enable_send, always_show_unsigned);
+    } else {
+        auto confirmationDialog = new SendConfirmationDialog(confirmation, question_string, informative_text, detailed_text, SEND_CONFIRM_DELAY, enable_send, always_show_unsigned, this);
+        confirmationDialog->setAttribute(Qt::WA_DeleteOnClose);
+        retval = confirmationDialog->exec();
+    }
 
     if(retval != QMessageBox::Yes && retval != QMessageBox::Save)
     {
+        m_current_transaction.reset();
+        m_current_blind_details.reset();
         fNewRecipientAllowed = true;
         return;
     }
@@ -588,10 +812,18 @@ void SendCoinsDialog::clear()
     ui->lineEditCoinControlChange->clear();
     coinControlUpdateLabels();
 
+    if (m_fee_detail) {
+        m_preview_timer.stop();
+        if (model) showPayment(std::nullopt);
+        ui->addButton->setParent(this);
+    }
     // Remove entries until only one left
     while(ui->entries->count())
     {
-        ui->entries->takeAt(0)->widget()->deleteLater();
+        auto* item = ui->entries->takeAt(0);
+        item->widget()->hide();
+        item->widget()->deleteLater();
+        delete item;
     }
     addEntry();
 
@@ -615,6 +847,12 @@ SendCoinsEntry *SendCoinsDialog::addEntry()
     ui->entries->addWidget(entry);
     connect(entry, &SendCoinsEntry::removeEntry, this, &SendCoinsDialog::removeEntry);
     connect(entry, &SendCoinsEntry::useAvailableBalance, this, &SendCoinsDialog::useAvailableBalance);
+    if (m_fee_detail) connect(entry, &SendCoinsEntry::addressChanged, this, [this] {
+        if (model) {
+            showPayment(std::nullopt);
+            m_preview_timer.start();
+        }
+    });
     connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
     connect(entry, &SendCoinsEntry::subtractFeeFromAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
 
@@ -633,6 +871,13 @@ SendCoinsEntry *SendCoinsDialog::addEntry()
 
 void SendCoinsDialog::updateTabsAndLabels()
 {
+    if (m_fee_detail) {
+        for (int i = 0; i < ui->entries->count(); ++i) {
+            auto* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+            entry->setRecipientActions(i == 0 ? ui->addButton : nullptr, ui->entries->count() > 1);
+            if (i == 0) ui->addButton->show();
+        }
+    }
     setupTabChain(nullptr);
     coinControlUpdateLabels();
 }
@@ -640,9 +885,13 @@ void SendCoinsDialog::updateTabsAndLabels()
 void SendCoinsDialog::removeEntry(SendCoinsEntry* entry)
 {
     entry->hide();
+    if (m_fee_detail) {
+        ui->addButton->setParent(this);
+        ui->entries->removeWidget(entry);
+    }
 
     // If the last entry is about to be removed add an empty one
-    if (ui->entries->count() == 1)
+    if (ui->entries->count() == (m_fee_detail ? 0 : 1))
         addEntry();
 
     entry->deleteLater();
@@ -729,7 +978,7 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
             balance = valueFor(balances.watch_only_balance, ::policyAsset);
             ui->labelBalanceName->setText(tr("Watch-only balance:"));
         }
-        ui->labelBalance->setText(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), balance));
+        ui->labelBalance->setText(m_masked ? QStringLiteral("••••••") : BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), balance));
     }
 }
 
@@ -787,7 +1036,7 @@ void SendCoinsDialog::processSendCoinsReturn(const WalletModel::SendCoinsReturn 
 
 void SendCoinsDialog::minimizeFeeSection(bool fMinimize)
 {
-    ui->labelFeeMinimized->setVisible(fMinimize);
+    ui->labelFeeMinimized->setVisible(!m_fee_detail && fMinimize);
     ui->buttonChooseFee  ->setVisible(fMinimize);
     ui->buttonMinimizeFee->setVisible(!fMinimize);
     ui->frameFeeSelection->setVisible(!fMinimize);
@@ -1052,6 +1301,11 @@ void SendCoinsDialog::coinControlUpdateLabels()
 
     updateCoinControlState();
 
+    if (m_fee_detail && fNewRecipientAllowed) {
+        showPayment(std::nullopt);
+        m_preview_timer.start();
+    }
+
     // set pay amounts
     CoinControlDialog::payAmounts.clear();
     CoinControlDialog::fSubtractFeeFromAmount = false;
@@ -1077,7 +1331,7 @@ void SendCoinsDialog::coinControlUpdateLabels()
 
         // show coin control stats
         ui->labelCoinControlAutomaticallySelected->hide();
-        ui->widgetCoinControl->show();
+        ui->widgetCoinControl->setVisible(!m_masked);
     }
     else
     {
