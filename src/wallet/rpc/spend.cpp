@@ -935,6 +935,15 @@ RPCHelpMan signrawtransactionwithwallet()
     std::map<int, bilingual_str> input_errors;
 
     bool immature_pegin = ValidateTransactionPeginInputs(mtx, pwallet->chain().getTip(), input_errors);
+    if (Params().GetConsensus().hybrid_spends) {
+        // A peg-in has no local UTXO. Both descriptor lookup and the ALL
+        // digest need the verified synthetic coin, including its amount.
+        for (size_t i = 0; i < mtx.vin.size(); ++i) {
+            if (!mtx.vin[i].m_is_pegin) continue;
+            if (input_errors.count(i)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid peg-in proof.");
+            coins[mtx.vin[i].prevout] = Coin(GetPeginOutputFromWitness(mtx.witness.vtxinwit[i].m_pegin_witness), 0, false);
+        }
+    }
     bool complete = pwallet->SignTransaction(mtx, coins, nHashType, input_errors);
     UniValue result(UniValue::VOBJ);
     SignTransactionResultToJSON(mtx, complete, coins, input_errors, immature_pegin, result);

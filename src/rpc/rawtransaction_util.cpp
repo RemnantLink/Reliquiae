@@ -17,6 +17,7 @@
 #include <primitives/bitcoin/transaction.h>
 #include <rpc/request.h>
 #include <rpc/util.h>
+#include <script/hybrid.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <tinyformat.h>
@@ -100,7 +101,11 @@ static void CreatePegInInputInner(CMutableTransaction& mtx, uint32_t input_idx, 
 
     int version = -1;
     std::vector<unsigned char> witness_program;
-    if (!witness_script.IsWitnessProgram(version, witness_program) || version != 0) {
+    if (Params().GetConsensus().hybrid_spends) {
+        if (!hybrid::IsProgram(witness_script)) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected a pqh claim script.");
+        }
+    } else if (!witness_script.IsWitnessProgram(version, witness_program) || version != 0) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Given or recovered script is not a v0 witness program.");
     }
 

@@ -9,10 +9,12 @@
 #include <issuance.h>
 #include <key_io.h>
 #include <mainchainrpc.h>
+#include <pegins.h>
 #include <rpc/rawtransaction_util.h>
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <script/generic.hpp>
+#include <script/hybrid.h>
 #include <script/pegins.h>
 #include <secp256k1.h>
 #include <wallet/coincontrol.h>
@@ -179,7 +181,8 @@ RPCHelpMan getpeginaddress()
     }
 
     LegacyScriptPubKeyMan* spk_man = pwallet->GetLegacyScriptPubKeyMan();
-    if (!spk_man) {
+    const bool pqtest = Params().GetConsensus().hybrid_spends;
+    if (!pqtest && !spk_man) {
         throw JSONRPCError(RPC_WALLET_ERROR, "This type of wallet does not support this command");
     }
 
@@ -190,14 +193,18 @@ RPCHelpMan getpeginaddress()
     // Use native witness destination
     CTxDestination dest;
     bilingual_str error;
-    if (!pwallet->GetNewDestination(OutputType::BECH32, "", dest, error)) {
+    if (!pwallet->GetNewDestination(pqtest ? OutputType::BECH32M : OutputType::BECH32, "", dest, error)) {
         throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, error.original);
     }
 
     CScript dest_script = GetScriptForDestination(dest);
 
-    // Also add raw scripts to index to recognize later.
-    spk_man->AddCScript(dest_script);
+    if (pqtest) {
+        if (!hybrid::IsProgram(dest_script)) throw JSONRPCError(RPC_WALLET_ERROR, "A pqh descriptor wallet is required.");
+    } else {
+        // Legacy wallets also need the raw script for later recognition.
+        spk_man->AddCScript(dest_script);
+    }
 
     // Get P2CH deposit address on mainchain from most recent fedpegscript.
     const auto& fedpegscripts = GetValidFedpegScripts(pwallet->chain().getTip(), Params().GetConsensus(), true /* nextblock_validation */);
@@ -432,7 +439,11 @@ RPCHelpMan initpegoutwallet()
 RPCHelpMan sendtomainchain_base()
 {
     return RPCHelpMan{"sendtomainchain",
-                "\nSends sidechain funds to the given mainchain address, through the federated pegin mechanism\n"
+                (Params().GetConsensus().hybrid_spends ?
+                    "\nBurns test funds to request a Bitcoin regtest payout to P2WPKH or P2TR. "
+                    "The separate test signer accepts one payout per deposit and rejects mixed or mined funds. "
+                    "A burn is irreversible and does not guarantee payment.\n" :
+                    "\nSends sidechain funds to the given mainchain address, through the federated pegin mechanism\n")
                 + wallet::HELP_REQUIRING_PASSPHRASE,
                 {
                     {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "The destination address on Bitcoin mainchain"},
@@ -481,6 +492,9 @@ RPCHelpMan sendtomainchain_base()
 
     // Parse Bitcoin address for destination, embed script
     CScript mainchain_script(GetScriptForDestination(parent_address));
+    if (Params().GetConsensus().hybrid_spends && !IsHybridPegoutDestination(mainchain_script)) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Use a regtest P2WPKH or P2TR address.");
+    }
 
     uint256 genesisBlockHash = Params().ParentGenesisBlockHash();
 
@@ -832,10 +846,16 @@ static UniValue createrawpegin(const JSONRPCRequest& request, T_tx_ref& txBTCRef
         pwallet->TopUpKeyPool();
 
     // Generate a new key that is added to wallet
-    CTxDestination wpkhash;
+    CTxDestination claim_dest;
     bilingual_str error;
-    if (!pwallet->GetNewDestination(OutputType::BECH32, "", wpkhash, error)) {
+    const bool pqtest = Params().GetConsensus().hybrid_spends;
+    if (!pwallet->GetNewDestination(pqtest ? OutputType::BECH32M : OutputType::BECH32, "", claim_dest, error)) {
         throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, error.original);
+    }
+
+    const CScript claim_output = GetScriptForDestination(claim_dest);
+    if (pqtest && !hybrid::IsProgram(claim_output)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, "A pqh descriptor wallet is required.");
     }
 
     // Get value for output
@@ -845,12 +865,15 @@ static UniValue createrawpegin(const JSONRPCRequest& request, T_tx_ref& txBTCRef
     }
 
     // one wallet output and one fee output
-    mtx.vout.push_back(CTxOut(Params().GetConsensus().pegged_asset, value, GetScriptForDestination(wpkhash)));
+    mtx.vout.push_back(CTxOut(Params().GetConsensus().pegged_asset, value, claim_output));
     mtx.vout.push_back(CTxOut(Params().GetConsensus().pegged_asset, 0, CScript()));
 
     // Estimate fee for transaction, decrement fee output(including witness data)
-    unsigned int nBytes = GetVirtualTransactionSize(CTransaction(mtx)) +
-        (1+1+72+1+33)/WITNESS_SCALE_FACTOR;
+    // The peg proof already causes the empty script witness count to be serialized.
+    const CTransaction unsigned_tx{mtx};
+    const unsigned int nBytes = pqtest ?
+        GetVirtualTransactionSize(GetTransactionWeight(unsigned_tx) + hybrid::WITNESS_BYTES - 1, 0, 0) :
+        GetVirtualTransactionSize(unsigned_tx) + (1+1+72+1+33)/WITNESS_SCALE_FACTOR;
     CCoinControl coin_control;
     FeeCalculation feeCalc;
     CAmount nFeeNeeded = GetMinimumFee(*pwallet, nBytes, coin_control, &feeCalc);
@@ -859,6 +882,7 @@ static UniValue createrawpegin(const JSONRPCRequest& request, T_tx_ref& txBTCRef
         throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Fee estimation failed. Fallbackfee is disabled. Wait a few blocks or enable -fallbackfee.");
     }
 
+    if (pqtest && nFeeNeeded >= value) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Deposit does not cover the claim fee.");
     mtx.vout[0].nValue = mtx.vout[0].nValue.GetAmount() - nFeeNeeded;
     mtx.vout[1].nValue = mtx.vout[1].nValue.GetAmount() + nFeeNeeded;
 
