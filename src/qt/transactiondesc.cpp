@@ -13,6 +13,7 @@
 #include <qt/transactionrecord.h>
 #include <qt/walletmodel.h>
 
+#include <chainparams.h>
 #include <consensus/consensus.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
@@ -31,6 +32,14 @@ using wallet::ISMINE_ALL;
 using wallet::ISMINE_SPENDABLE;
 using wallet::ISMINE_WATCH_ONLY;
 using wallet::isminetype;
+
+static QString FormatOutputAmount(int unit, const CAsset& asset, CAmount amount)
+{
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST && asset != Params().GetConsensus().pegged_asset) {
+        return GUIUtil::formatAssetAmount(asset, amount, unit, BitcoinUnits::SeparatorStyle::STANDARD).toHtmlEscaped();
+    }
+    return BitcoinUnits::formatHtmlWithUnit(unit, amount);
+}
 
 QString TransactionDesc::FormatTxStatus(const interfaces::WalletTx& wtx, const interfaces::WalletTxStatus& status, bool inMempool, int numBlocks)
 {
@@ -230,9 +239,9 @@ QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wall
                     }
                 }
 
-                strHTML += "<b>" + tr("Debit") + ":</b> " + BitcoinUnits::formatHtmlWithUnit(unit, -wtx.txout_amounts[i]) + "<br>";
+                strHTML += "<b>" + tr("Debit") + ":</b> " + FormatOutputAmount(unit, wtx.txout_assets[i], -wtx.txout_amounts[i]) + "<br>";
                 if(toSelf)
-                    strHTML += "<b>" + tr("Credit") + ":</b> " + BitcoinUnits::formatHtmlWithUnit(unit, wtx.txout_amounts[i]) + "<br>";
+                    strHTML += "<b>" + tr("Credit") + ":</b> " + FormatOutputAmount(unit, wtx.txout_assets[i], wtx.txout_amounts[i]) + "<br>";
             }
 
             if (fAllToMe)
@@ -351,7 +360,7 @@ QString TransactionDesc::toHTML(interfaces::Node& node, interfaces::Wallet& wall
                             strHTML += GUIUtil::HtmlEscape(name) + " ";
                         strHTML += QString::fromStdString(EncodeDestination(address));
                     }
-                    strHTML = strHTML + " " + tr("Amount") + "=" + BitcoinUnits::formatHtmlWithUnit(unit, vout.nValue.GetAmount());
+                    strHTML = strHTML + " " + tr("Amount") + "=" + FormatOutputAmount(unit, vout.nAsset.IsExplicit() ? vout.nAsset.GetAsset() : CAsset{}, vout.nValue.GetAmount());
                     strHTML = strHTML + " IsMine=" + (wallet.txoutIsMine(vout) & ISMINE_SPENDABLE ? tr("true") : tr("false")) + "</li>";
                     strHTML = strHTML + " IsWatchOnly=" + (wallet.txoutIsMine(vout) & ISMINE_WATCH_ONLY ? tr("true") : tr("false")) + "</li>";
                 }

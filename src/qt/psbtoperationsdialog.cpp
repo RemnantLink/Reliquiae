@@ -4,6 +4,7 @@
 
 #include <qt/psbtoperationsdialog.h>
 
+#include <chainparams.h>
 #include <core_io.h>
 #include <fs.h>
 #include <interfaces/node.h>
@@ -176,11 +177,16 @@ std::string PSBTOperationsDialog::renderTransaction(const PartiallySignedTransac
 {
     QString tx_description = "";
     CAmount totalAmount = 0;
+    CAmountMap other_assets;
     int unit = m_client_model->getOptionsModel()->getDisplayUnit();
     for (const PSBTOutput& out : psbtx.outputs) {
         CTxDestination address;
         ExtractDestination(*out.script, address);
-        totalAmount += *out.amount;
+        if (Params().NetworkIDString() != CBaseChainParams::PQTEST || CAsset(out.m_asset) == Params().GetConsensus().pegged_asset) {
+            totalAmount += *out.amount;
+        } else {
+            other_assets[CAsset(out.m_asset)] += *out.amount;
+        }
         tx_description.append(tr(" * Sends %1 to %2")
             .arg(GUIUtil::formatAssetAmount(CAsset(out.m_asset), *out.amount, unit, BitcoinUnits::SeparatorStyle::ALWAYS))
             .arg(QString::fromStdString(EncodeDestination(address))));
@@ -210,6 +216,9 @@ std::string PSBTOperationsDialog::renderTransaction(const PartiallySignedTransac
             .arg(BitcoinUnits::formatHtmlWithUnit(m_client_model->getOptionsModel()->getDisplayUnit(), totalAmount)));
         tx_description.append(QString("<br /><span style='font-size:10pt; font-weight:normal;'>(=%1)</span>")
             .arg(alternativeUnits.join(" " + tr("or") + " ")));
+        if (!other_assets.empty()) {
+            tx_description.append("<br>" + GUIUtil::formatMultiAssetAmount(other_assets, -1, BitcoinUnits::SeparatorStyle::STANDARD, ", ").toHtmlEscaped());
+        }
     }
 
     size_t num_unsigned = CountPSBTUnsignedInputs(psbtx);

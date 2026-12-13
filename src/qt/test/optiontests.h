@@ -17,6 +17,7 @@ public:
 
 private Q_SLOTS:
     void optionTests();
+    void displayUnits();
 
 private:
     interfaces::Node& m_node;

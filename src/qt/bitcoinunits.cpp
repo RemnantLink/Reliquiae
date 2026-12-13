@@ -4,6 +4,7 @@
 
 #include <qt/bitcoinunits.h>
 
+#include <chainparams.h>
 #include <consensus/amount.h>
 
 #include <QStringList>
@@ -45,7 +46,10 @@ bool BitcoinUnits::valid(int unit)
 
 QString BitcoinUnits::longName(int unit)
 {
-    const std::string default_asset_name = gArgs.GetArg("-defaultpeggedassetname", "");
+    // Keep the existing unit IDs and scales. The test ticker is GUI-only,
+    // independent of the label the RPC asset directory uses.
+    const std::string default_asset_name = Params().NetworkIDString() == CBaseChainParams::PQTEST
+        ? "tRLQ" : gArgs.GetArg("-defaultpeggedassetname", "");
     if (default_asset_name != "") {
         std::string rv;
         switch(unit)
@@ -70,7 +74,7 @@ QString BitcoinUnits::longName(int unit)
 
 QString BitcoinUnits::shortName(int unit)
 {
-    if (gArgs.GetArg("-defaultpeggedassetname", "") != "") {
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST || gArgs.GetArg("-defaultpeggedassetname", "") != "") {
         return longName(unit);
     }
     switch(unit)
@@ -83,6 +87,9 @@ QString BitcoinUnits::shortName(int unit)
 
 QString BitcoinUnits::description(int unit)
 {
+    if (Params().NetworkIDString() == CBaseChainParams::PQTEST && valid(unit)) {
+        return tr("%1 tRLQ · Test network · No real value").arg(format(BTC, factor(unit)));
+    }
     switch(unit)
     {
     case BTC: return QString("Bitcoins");
