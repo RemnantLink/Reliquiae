@@ -300,6 +300,26 @@ BOOST_AUTO_TEST_CASE(identity_proof)
     BOOST_CHECK(!check());
 }
 
+BOOST_AUTO_TEST_CASE(anonymous_policy)
+{
+    ArgsManager args;
+    args.ForceSetArg("-pqidentity", "0");
+    auto relay = std::make_shared<AuthPolicy>(Params(), args);
+    Pair public_pair{relay, relay};
+    BOOST_REQUIRE(public_pair.Connect());
+    BOOST_CHECK(!public_pair.i.Verified() && public_pair.i.Peer().empty());
+    BOOST_CHECK(!public_pair.r.Verified() && public_pair.r.Peer().empty());
+    Pair federation{relay, Member("1")};
+    BOOST_CHECK(!federation.Connect());
+    relay->require = true;
+    Pair strict{relay, relay};
+    BOOST_CHECK(!strict.Connect());
+    relay->require = false;
+    relay->pins.insert(Member("2")->identity);
+    Pair pinned{relay, relay};
+    BOOST_CHECK(!pinned.Connect());
+}
+
 BOOST_AUTO_TEST_CASE(handshake_timing)
 {
     using Clock = std::chrono::steady_clock;

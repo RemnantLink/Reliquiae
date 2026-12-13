@@ -42,12 +42,28 @@ class PeerAuthenticationTest(BitcoinTestFramework):
         self.restart_node(1, ['-pqrequireauth', '-pqpeer=' + a])
         self.connect_nodes(0, 1)
         self.check_pair('verified')
+        self.restart_node(0, ['-pqidentity=0'])
+        self.refuse(1)
+        self.restart_node(1, [])
+        self.connect_nodes(0, 1)
+        peer, = self.nodes[1].getpeerinfo()
+        assert_equal(peer['pq_identity'], '')
+        assert_equal(peer['pq_auth'], 'none')
+        assert peer['pq'] and peer['version'] > 0
         self.restart_node(0, ['-pqmember=0'])
         self.restart_node(1, [])
         self.refuse(0)
         self.restart_node(1, ['-pqmember=1'])
         self.connect_nodes(0, 1)
         self.check_pair('verified')
+        self.stop_node(0)
+        self.nodes[0].assert_start_raises_init_error(['-pqpeer=bad'], 'Error: Invalid -pqpeer commitment')
+        if os.name == 'posix':
+            key.chmod(0o644)
+            self.nodes[0].assert_start_raises_init_error([], 'Error: Cannot create or read private pqidentity.key (expected owner-only permissions)')
+            key.chmod(0o600)
+        self.start_node(0, [])
+        assert_equal(self.nodes[0].getnetworkinfo()['pq_identity'], a)
 
 
 if __name__ == '__main__':

@@ -489,6 +489,7 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-seednode=<ip>", "Connect to a node to retrieve peer addresses, and disconnect. This option can be specified multiple times to connect to multiple nodes.", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-networkactive", "Enable all P2P network activity (default: 1). Can be changed by the setnetworkactive RPC command", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-timeout=<n>", strprintf("Specify socket connection timeout in milliseconds. If an initial attempt to connect is unsuccessful after this amount of time, drop it (minimum: 1, default: %d)", DEFAULT_CONNECT_TIMEOUT), ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
+    argsman.AddArg("-pqidentity", "pqtest only: create and present a persistent peer identity (default: 1, use 0 for anonymous relay)", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-pqpeer=<hex>", "pqtest only: restrict connections to these hybrid identity commitments (repeatable)", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-pqrequireauth", "pqtest only: require a pinned or federation identity", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-pqmember=<slot>", "pqtest only: use a public federation transport fixture (0..3), accept only other roster members", ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
@@ -1840,7 +1841,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         } catch (const std::exception& e) {
             return InitError(Untranslated(e.what()));
         }
-    } else if (args.IsArgSet("-pqpeer") || args.IsArgSet("-pqmember") || args.IsArgSet("-pqrequireauth")) {
+    } else if (args.IsArgSet("-pqidentity") || args.IsArgSet("-pqpeer") || args.IsArgSet("-pqmember") || args.IsArgSet("-pqrequireauth")) {
         return InitError(Untranslated("Peer authentication options require reliquiae-pqtest"));
     }
     connOptions.nLocalServices = nLocalServices;

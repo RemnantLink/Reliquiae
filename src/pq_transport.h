@@ -53,6 +53,8 @@ class Transport
     std::shared_ptr<const AuthPolicy> m_auth;
     std::string m_peer;
     bool m_verified{false};
+    // Immutable after publication, unlike m_state which may change on a bad record.
+    bool m_send_ready{false};
     bool Prove(const Schedule& keys, bool initiator, Bytes& output);
     bool Check(const Schedule& keys, bool initiator, Span<const uint8_t> record);
     std::unique_ptr<Schedule> m_pending;

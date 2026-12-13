@@ -242,14 +242,18 @@ bool Transport::Handshake(Span<const uint8_t>& input, Bytes& output)
         }
     }
     if (!Fill(m_partial, input, target)) return true;
-    if (!Process(output)) m_state = State::FAILED;
+    if (!Process(output)) {
+        m_state = State::FAILED;
+        output.clear();
+    }
+    m_send_ready = Ready();
     m_partial.clear();
     return !Failed();
 }
 
 Bytes Transport::Send(Span<const uint8_t> header, Span<const uint8_t> body)
 {
-    return !m_peer.empty() ? m_send->Seal(header, body) : Bytes{};
+    return m_send_ready ? m_send->Seal(header, body) : Bytes{};
 }
 
 bool Transport::Receive(Span<const uint8_t>& input, Bytes& plaintext)

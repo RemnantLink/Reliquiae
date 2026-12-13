@@ -101,6 +101,10 @@ AuthPolicy::AuthPolicy(const CChainParams& params, const ArgsManager& args)
         if (member && slot == std::to_string(i)) local = fixture;
     }
     if (member && !local.schnorr.IsValid()) throw std::runtime_error("Invalid -pqmember slot (expected 0..3)");
+    if (!args.GetBoolArg("-pqidentity", true)) {
+        if (member) throw std::runtime_error("-pqmember requires -pqidentity");
+        return;
+    }
     if (!member && !LoadKey(args.GetDataDirNet() / "pqidentity.key", local)) {
         throw std::runtime_error("Cannot create or read private pqidentity.key (expected owner-only permissions)");
     }
@@ -111,6 +115,10 @@ AuthPolicy::AuthPolicy(const CChainParams& params, const ArgsManager& args)
 bool AuthPolicy::Prove(const uint256& transcript, uint8_t role, Span<uint8_t> proof) const
 {
     if (proof.size() != PROOF_SIZE) return false;
+    if (identity.empty()) {
+        std::fill(proof.begin(), proof.end(), 0);
+        return true;
+    }
     std::copy(pub.begin(), pub.end(), proof.begin());
     return local.Sign(Digest(transcript, roster, role, pub), CONTEXT,
                       proof.subspan(PUBLIC_SIZE, 64), proof.last(hybrid::ML_SIGNATURE_BYTES));
@@ -120,6 +128,13 @@ bool AuthPolicy::Check(const uint256& transcript, uint8_t role, Span<const uint8
                        std::string& peer, bool& verified) const
 {
     if (proof.size() != PROOF_SIZE) return false;
+    // Only the canonical absent proof can skip signature checks. A failed
+    // signature or pin match never becomes an anonymous connection.
+    if (std::all_of(proof.begin(), proof.end(), [](uint8_t b) { return b == 0; })) {
+        peer.clear();
+        verified = false;
+        return !member && !require && pins.empty();
+    }
     const auto keys = proof.first(PUBLIC_SIZE);
     const auto id = Identity(keys);
     const bool listed = members.count(id);
