@@ -61,11 +61,16 @@ class HybridWalletTest(BitcoinTestFramework):
         fee1 = confirm(alice.sendtoaddress(address=bob.getnewaddress(), amount=7, fee_rate=2))
         fee2 = confirm(alice.sendmany(dummy='', amounts={bob.getnewaddress(): 2, bob.getnewaddress(): 3}, fee_rate=2))
         assert_equal(bob.getbalance()['bitcoin'], 12)
+        node.unloadwallet('bob')
+        node.loadwallet('bob')
+        bob = node.get_wallet_rpc('bob')
+        assert_equal(bob.getbalance()['bitcoin'], 12)
         receipt = alice.getnewaddress()
-        assert_raises_rpc_error(-13, 'walletpassphrase', bob.sendtoaddress, receipt, 6)
+        assert_raises_rpc_error(-13, 'walletpassphrase', bob.sendtoaddress, receipt, 11)
         bob.walletpassphrase('test-only', 60)
-        confirm(bob.sendtoaddress(address=receipt, amount=6, fee_rate=2))
-        balance = Decimal(44) - fee1 - fee2
+        # Force all three of Bob's outputs, independent of coin selection order.
+        confirm(bob.sendtoaddress(address=receipt, amount=11, fee_rate=2), inputs=3)
+        balance = Decimal(49) - fee1 - fee2
         assert_equal(alice.getbalance()['bitcoin'], balance)
         coins = {u['address'] for u in alice.listunspent()}
         assert len(coins) == 2 and receipt in coins
@@ -79,6 +84,13 @@ class HybridWalletTest(BitcoinTestFramework):
         assert_equal(restored.getbalance()['bitcoin'], balance)
         assert_equal(restored.getnewaddress(), next_receive)
         assert_equal(restored.getrawchangeaddress(), next_change)
+        # In-place encryption rotates the active descriptors. The previous
+        # receive and change seeds must still unlock and sign after reload.
+        restored.encryptwallet('rotated-test')
+        node.unloadwallet('restored')
+        node.loadwallet('restored')
+        restored = node.get_wallet_rpc('restored')
+        restored.walletpassphrase('rotated-test', 60)
         fee3 = confirm(restored.sendtoaddress(address=bob.getnewaddress(), amount=40, fee_rate=2), inputs=2)
         assert_equal(restored.getbalance()['bitcoin'], balance - 40 - fee3)
 

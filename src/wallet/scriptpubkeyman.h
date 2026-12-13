@@ -548,6 +548,8 @@ private:
     //! keeps track of whether Unlock has run a thorough check before
     bool m_decryption_thoroughly_checked = false;
 
+    bool DecryptDescriptorKey(const CKeyingMaterial& master, const CryptedKeyMap::value_type& entry, CKey& key) const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
+    bool StoreEncryptedHybridSeed(WalletBatch& batch, const CKeyingMaterial& master, const CKey& seed, bool erase_plain) EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
     bool AddDescriptorKeyWithDB(WalletBatch& batch, const CKey& key, const CPubKey &pubkey) EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
 
     KeyMap GetKeys() const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);

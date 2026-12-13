@@ -101,6 +101,9 @@ public:
 struct Descriptor {
     virtual ~Descriptor() = default;
 
+    /** This descriptor stores a hardened hybrid root rather than a BIP32 key. */
+    virtual bool IsHybrid() const { return false; }
+
     /** Whether the expansion of this descriptor depends on the position. */
     virtual bool IsRange() const = 0;
 

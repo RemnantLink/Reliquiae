@@ -5,6 +5,8 @@
 
 #include <wallet/walletdb.h>
 
+#include <chainparams.h>
+
 #include <fs.h>
 #include <key_io.h>
 #include <protocol.h>
@@ -53,6 +55,7 @@ const std::string SETTINGS{"settings"};
 const std::string TX{"tx"};
 const std::string VERSION{"version"};
 const std::string WALLETDESCRIPTOR{"walletdescriptor"};
+const std::string PQHSEED{"pqhseed"};
 const std::string PQHCACHE{"pqhcache"};
 const std::string WALLETDESCRIPTORCACHE{"walletdescriptorcache"};
 const std::string WALLETDESCRIPTORLHCACHE{"walletdescriptorlhcache"};
@@ -228,6 +231,14 @@ bool WalletBatch::WriteDescriptorKey(const uint256& desc_id, const CPubKey& pubk
     key.insert(key.end(), privkey.begin(), privkey.end());
 
     return WriteIC(std::make_pair(DBKeys::WALLETDESCRIPTORKEY, std::make_pair(desc_id, pubkey)), std::make_pair(privkey, Hash(key)), false);
+}
+
+bool WalletBatch::WriteCryptedHybridSeed(const uint256& desc_id, const CPubKey& pubkey, const std::vector<unsigned char>& secret, bool erase_plain)
+{
+    // Do not store the seed's EC point alongside the ciphertext. Recovering
+    // its discrete logarithm would reveal both signing branches.
+    if (!WriteIC(std::make_pair(DBKeys::PQHSEED, std::make_pair(desc_id, pubkey.GetID())), secret, false)) return false;
+    return !erase_plain || EraseIC(std::make_pair(DBKeys::WALLETDESCRIPTORKEY, std::make_pair(desc_id, pubkey)));
 }
 
 bool WalletBatch::WriteCryptedDescriptorKey(const uint256& desc_id, const CPubKey& pubkey, const std::vector<unsigned char>& secret)
@@ -713,7 +724,7 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 wss.m_descriptor_caches[id] = DescriptorCache();
             }
             pwallet->LoadDescriptorScriptPubKeyMan(id, desc);
-        } else if (strType == DBKeys::PQHCACHE) {
+        } else if (strType == DBKeys::PQHCACHE && Params().GetConsensus().hybrid_spends) {
             uint256 id, program;
             uint32_t index;
             ssKey >> id >> index;
@@ -791,6 +802,15 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 return false;
             }
             wss.m_descriptor_keys.insert(std::make_pair(std::make_pair(desc_id, pubkey.GetID()), key));
+        } else if (strType == DBKeys::PQHSEED && Params().GetConsensus().hybrid_spends) {
+            uint256 desc_id;
+            CKeyID id;
+            std::vector<unsigned char> secret;
+            ssKey >> desc_id >> id;
+            ssValue >> secret;
+            wss.m_descriptor_crypt_keys[{desc_id, id}] = {CPubKey{}, std::move(secret)};
+            wss.nCKeys++;
+            wss.fIsEncrypted = true;
         } else if (strType == DBKeys::WALLETDESCRIPTORCKEY) {
             uint256 desc_id;
             CPubKey pubkey;
@@ -842,7 +862,7 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue, st
 
 bool WalletBatch::IsKeyType(const std::string& strType)
 {
-    return (strType == DBKeys::KEY ||
+    return (strType == DBKeys::PQHSEED || strType == DBKeys::KEY ||
             strType == DBKeys::MASTER_KEY || strType == DBKeys::CRYPTED_KEY);
 }
 
@@ -946,7 +966,7 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
     // Set the descriptor caches
     for (auto desc_cache_pair : wss.m_descriptor_caches) {
         auto spk_man = pwallet->GetScriptPubKeyMan(desc_cache_pair.first);
-        assert(spk_man);
+        if (!spk_man) return DBErrors::CORRUPT;
         ((DescriptorScriptPubKeyMan*)spk_man)->SetCache(desc_cache_pair.second);
     }
 
@@ -957,6 +977,7 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
     }
     for (auto desc_key_pair : wss.m_descriptor_crypt_keys) {
         auto spk_man = pwallet->GetScriptPubKeyMan(desc_key_pair.first.first);
+        if (!spk_man) return DBErrors::CORRUPT;
         ((DescriptorScriptPubKeyMan*)spk_man)->AddCryptedKey(desc_key_pair.first.second, desc_key_pair.second.first, desc_key_pair.second.second);
     }
 

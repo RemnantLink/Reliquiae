@@ -509,6 +509,7 @@ class HybridDescriptor final : public Descriptor
 public:
     HybridDescriptor(CKeyID root, bool change)
         : m_root(root), m_change(change), m_genesis(Params().HashGenesisBlock()) {}
+    bool IsHybrid() const override { return true; }
     bool IsRange() const override { return true; }
     bool IsSolvable() const override { return true; }
     bool IsSingleType() const override { return true; }

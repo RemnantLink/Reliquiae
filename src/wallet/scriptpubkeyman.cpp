@@ -1717,6 +1717,29 @@ isminetype DescriptorScriptPubKeyMan::IsMine(const CScript& script) const
     return ISMINE_NO;
 }
 
+// pqhseed records carry a key identifier only. Use the descriptor ID as
+// the wallet crypter IV so the two branches do not reuse an IV.
+bool DescriptorScriptPubKeyMan::DecryptDescriptorKey(const CKeyingMaterial& master, const CryptedKeyMap::value_type& entry, CKey& key) const
+{
+    const auto& [pub, ciphertext] = entry.second;
+    if (!m_wallet_descriptor.descriptor->IsHybrid()) return DecryptKey(master, ciphertext, pub, key);
+    CKeyingMaterial seed;
+    if (!DecryptSecret(master, ciphertext, GetID(), seed) || seed.size() != 32) return false;
+    key.Set(seed.begin(), seed.end(), true);
+    return key.IsValid() && key.GetPubKey().GetID() == entry.first;
+}
+
+bool DescriptorScriptPubKeyMan::StoreEncryptedHybridSeed(WalletBatch& batch, const CKeyingMaterial& master, const CKey& seed, bool erase_plain)
+{
+    const auto pub = seed.GetPubKey();
+    const auto id = GetID();
+    std::vector<unsigned char> ciphertext;
+    if (!EncryptSecret(master, CKeyingMaterial(seed.begin(), seed.end()), id, ciphertext) ||
+        !batch.WriteCryptedHybridSeed(id, pub, ciphertext, erase_plain)) return false;
+    m_map_crypted_keys[pub.GetID()] = {CPubKey{}, std::move(ciphertext)};
+    return true;
+}
+
 bool DescriptorScriptPubKeyMan::CheckDecryptionKey(const CKeyingMaterial& master_key, bool accept_no_keys)
 {
     LOCK(cs_desc_man);
@@ -1727,10 +1750,8 @@ bool DescriptorScriptPubKeyMan::CheckDecryptionKey(const CKeyingMaterial& master
     bool keyPass = m_map_crypted_keys.empty(); // Always pass when there are no encrypted keys
     bool keyFail = false;
     for (const auto& mi : m_map_crypted_keys) {
-        const CPubKey &pubkey = mi.second.first;
-        const std::vector<unsigned char> &crypted_secret = mi.second.second;
         CKey key;
-        if (!DecryptKey(master_key, crypted_secret, pubkey, key)) {
+        if (!DecryptDescriptorKey(master_key, mi, key)) {
             keyFail = true;
             break;
         }
@@ -1759,6 +1780,10 @@ bool DescriptorScriptPubKeyMan::Encrypt(const CKeyingMaterial& master_key, Walle
     for (const KeyMap::value_type& key_in : m_map_keys)
     {
         const CKey &key = key_in.second;
+        if (m_wallet_descriptor.descriptor->IsHybrid()) {
+            if (!StoreEncryptedHybridSeed(*batch, master_key, key, /*erase_plain=*/true)) return false;
+            continue;
+        }
         CPubKey pubkey = key.GetPubKey();
         CKeyingMaterial secret(key.begin(), key.end());
         std::vector<unsigned char> crypted_secret;
@@ -1796,12 +1821,11 @@ std::map<CKeyID, CKey> DescriptorScriptPubKeyMan::GetKeys() const
     AssertLockHeld(cs_desc_man);
     if (m_storage.HasEncryptionKeys() && !m_storage.IsLocked()) {
         KeyMap keys;
-        for (auto key_pair : m_map_crypted_keys) {
-            const CPubKey& pubkey = key_pair.second.first;
-            const std::vector<unsigned char>& crypted_secret = key_pair.second.second;
+        for (const auto& key_pair : m_map_crypted_keys) {
             CKey key;
-            DecryptKey(m_storage.GetEncryptionKey(), crypted_secret, pubkey, key);
-            keys[pubkey.GetID()] = key;
+            if (DecryptDescriptorKey(m_storage.GetEncryptionKey(), key_pair, key)) {
+                keys[key_pair.first] = key;
+            }
         }
         return keys;
     }
@@ -1924,6 +1948,9 @@ bool DescriptorScriptPubKeyMan::AddDescriptorKeyWithDB(WalletBatch& batch, const
             return false;
         }
 
+        if (m_wallet_descriptor.descriptor->IsHybrid()) {
+            return StoreEncryptedHybridSeed(batch, m_storage.GetEncryptionKey(), key, /*erase_plain=*/false);
+        }
         std::vector<unsigned char> crypted_secret;
         CKeyingMaterial secret(key.begin(), key.end());
         if (!EncryptSecret(m_storage.GetEncryptionKey(), secret, pubkey.GetHash(), crypted_secret)) {
