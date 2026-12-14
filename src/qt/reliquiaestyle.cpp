@@ -315,14 +315,36 @@ QPixmap draw(Symbol symbol, const QColor& color)
 }
 } // namespace
 
+// Cyan and teal reach 8.99:1 and 7.11:1 on the dark surface, but only
+// 1.82:1 and 2.31:1 on white. Keep the approved navy tile in light mode.
+static bool useNavyTile()
+{
+    return surface().lightness() >= 128;
+}
+
+QIcon applicationIcon()
+{
+    static const QIcon tile = [] {
+        QIcon icon(":/icons/reliquiae-app");
+        // Use the same pixel-aligned small rendition as the platform icons.
+        icon.addFile(":/icons/reliquiae-16", QSize(16, 16));
+        return icon;
+    }();
+    return tile;
+}
+
 QIcon brandIcon()
 {
-    QPixmap logo(":/icons/reliquiae");
-    QPainter painter(&logo);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(logo.rect(), colors->accent);
-    painter.end();
-    return QIcon(logo);
+    static const QIcon symbol(":/icons/reliquiae");
+    return useNavyTile() ? applicationIcon() : symbol;
+}
+
+QPixmap wordmark(int width, qreal scale)
+{
+    QPixmap artwork(useNavyTile() ? ":/icons/reliquiae-wordmark-light" : ":/icons/reliquiae-wordmark");
+    auto result = artwork.scaledToWidth(qRound(width * scale), Qt::SmoothTransformation);
+    result.setDevicePixelRatio(scale);
+    return result;
 }
 
 static void updateBrand(QWidget* bar)
@@ -417,6 +439,10 @@ void applyAppearance()
     for (auto* widget : qApp->allWidgets()) {
         if (needsPalette(widget)) widget->setPalette(palette);
         if (widget->objectName() == "brandBar") updateBrand(widget);
+        if (widget->objectName() == "aboutLogo" && !widget->isHidden()) {
+            auto* logo = qobject_cast<QLabel*>(widget);
+            if (logo) logo->setPixmap(wordmark(logo->width(), logo->devicePixelRatioF()));
+        }
     }
 }
 

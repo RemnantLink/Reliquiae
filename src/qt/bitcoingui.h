@@ -10,6 +10,7 @@
 #endif
 
 #include <qt/guiutil.h>
+#include <qt/networkstyle.h>
 #include <qt/optionsdialog.h>
 
 #include <consensus/amount.h>
@@ -30,7 +31,6 @@
 namespace Reliquiae { class Status; }
 
 class ClientModel;
-class NetworkStyle;
 class Notificator;
 class OptionsModel;
 class PlatformStyle;
@@ -130,6 +130,7 @@ private:
     Reliquiae::Status* m_status{nullptr};
     Reliquiae::Status* m_node_status{nullptr};
     void createReliquiaeStatus();
+    void updateWindowIcons();
     void updateNavigationIcons();
     UnitDisplayStatusBarControl* unitDisplayControl = nullptr;
     GUIUtil::ThemedLabel* labelWalletEncryptionIcon = nullptr;
@@ -194,7 +195,7 @@ private:
     int spinnerFrame = 0;
 
     const PlatformStyle *platformStyle;
-    const NetworkStyle* const m_network_style;
+    const NetworkStyle m_network_style;
 
     /** Create the main UI actions. */
     void createActions();

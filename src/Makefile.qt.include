@@ -182,6 +182,10 @@ QT_RES_ICONS = \
   qt/res/icons/bitcoin.png \
   qt/res/icons/down.png \
   qt/res/icons/reliquiae.png \
+  $(top_srcdir)/share/pixmaps/bitcoin16.png \
+  qt/res/icons/reliquiae-app.png \
+  qt/res/icons/reliquiae-wordmark.png \
+  qt/res/icons/reliquiae-wordmark-light.png \
   qt/res/reliquiae.qss \
   qt/res/icons/chevron.png \
   qt/res/icons/clock1.png \

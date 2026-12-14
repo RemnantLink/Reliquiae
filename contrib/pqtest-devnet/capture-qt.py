@@ -15,7 +15,7 @@ import devnet
 from capture_common import BIN, publish, start, variants
 
 PAGES = ('overview', 'send', 'send-confirm', 'receive', 'receive-address', 'transactions', 'transaction-detail',
-         'intro', 'sync', 'options-main', 'options-wallet', 'options-network', 'options-display', 'encrypt',
+         'intro', 'splash', 'about', 'sync', 'options-main', 'options-wallet', 'options-network', 'options-display', 'encrypt',
          'node-information',
          'node-console', 'node-traffic', 'node-peers', 'node-federation')
 

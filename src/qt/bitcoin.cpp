@@ -51,6 +51,7 @@
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QSettings>
 #include <QThread>
@@ -277,6 +278,20 @@ void BitcoinApplication::createSplashScreen(const NetworkStyle *networkStyle)
     // We don't hold a direct pointer to the splash screen after creation, but the splash
     // screen will take care of deleting itself when finish() happens.
     m_splash->show();
+#ifdef ENABLE_QT_CAPTURE
+    const auto dir = qEnvironmentVariable("RELIQUIAE_QT_SCREENSHOT_DIR");
+    if (platformName() == "offscreen" && !dir.isEmpty() && Reliquiae::active() && qEnvironmentVariableIsSet("RELIQUIAE_QT_PAYEE")) {
+        // Preserve the actual startup window's size on the capture canvas.
+        const QSize size = qEnvironmentVariableIsSet("RELIQUIAE_QT_COMPACT") ? QSize(1024, 700) : QSize(1280, 800);
+        QPixmap frame(size * m_splash->devicePixelRatioF());
+        frame.setDevicePixelRatio(m_splash->devicePixelRatioF());
+        frame.fill(m_splash->palette().window().color());
+        QPainter painter(&frame);
+        painter.drawPixmap(QPoint((size.width() - m_splash->width()) / 2, (size.height() - m_splash->height()) / 2), m_splash->grab());
+        painter.end();
+        frame.save(dir + "/splash.png");
+    }
+#endif
     connect(this, &BitcoinApplication::splashFinished, m_splash, &SplashScreen::finish);
     connect(this, &BitcoinApplication::requestedShutdown, m_splash, &QWidget::close);
 }

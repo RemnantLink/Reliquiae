@@ -10,7 +10,6 @@
 #include <qt/guiconstants.h>
 #include <qt/guiutil.h>
 #include <qt/modaloverlay.h>
-#include <qt/networkstyle.h>
 #include <qt/notificator.h>
 #include <qt/openuridialog.h>
 #include <qt/optionsdialog.h>
@@ -101,7 +100,7 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
     m_node(node),
     trayIconMenu{new QMenu()},
     platformStyle(_platformStyle),
-    m_network_style(networkStyle)
+    m_network_style(*networkStyle)
 {
     QSettings settings;
     if (!restoreGeometry(settings.value("MainWindowGeometry").toByteArray())) {
@@ -114,8 +113,7 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
 #ifdef ENABLE_WALLET
     enableWallet = WalletModel::isWalletEnabled();
 #endif // ENABLE_WALLET
-    QApplication::setWindowIcon(m_network_style->getTrayAndWindowIcon());
-    setWindowIcon(m_network_style->getTrayAndWindowIcon());
+    updateWindowIcons();
     updateWindowTitle();
 
     rpcConsole = new RPCConsole(node, _platformStyle, nullptr);
@@ -896,8 +894,8 @@ void BitcoinGUI::createTrayIcon()
 
 #ifndef Q_OS_MAC
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
-        trayIcon = new QSystemTrayIcon(m_network_style->getTrayAndWindowIcon(), this);
-        QString toolTip = tr("%1 client").arg(Reliquiae::productName()) + " " + m_network_style->getTitleAddText();
+        trayIcon = new QSystemTrayIcon(m_network_style.getTrayAndWindowIcon(), this);
+        QString toolTip = tr("%1 client").arg(Reliquiae::productName()) + " " + m_network_style.getTitleAddText();
         trayIcon->setToolTip(toolTip);
     }
 #endif
@@ -1328,6 +1326,19 @@ void BitcoinGUI::message(const QString& title, QString message, unsigned int sty
     }
 }
 
+void BitcoinGUI::updateWindowIcons()
+{
+    const auto icon = m_network_style.getTrayAndWindowIcon();
+#ifdef Q_OS_MAC
+    // QApplication's icon also controls the Dock.
+    QApplication::setWindowIcon(Reliquiae::active() ? m_network_style.getAppIcon() : icon);
+#else
+    QApplication::setWindowIcon(icon);
+    if (trayIcon) trayIcon->setIcon(icon);
+#endif
+    setWindowIcon(icon);
+}
+
 void BitcoinGUI::updateNavigationIcons()
 {
     if (Reliquiae::active()) {
@@ -1349,7 +1360,10 @@ void BitcoinGUI::updateNavigationIcons()
 
 void BitcoinGUI::changeEvent(QEvent *e)
 {
-    if (e->type() == QEvent::PaletteChange && historyAction) updateNavigationIcons();
+    if (e->type() == QEvent::PaletteChange) {
+        if (m_network_style.getAppName() == "Reliquiae") updateWindowIcons();
+        if (historyAction) updateNavigationIcons();
+    }
     QMainWindow::changeEvent(e);
 
 #ifndef Q_OS_MAC // Ignored on Mac
@@ -1560,8 +1574,8 @@ void BitcoinGUI::updateWindowTitle()
 #endif
     if (Reliquiae::active()) {
         window_title = Reliquiae::title(enableWallet ? window_title : tr("Reliquiae Node"));
-    } else if (!m_network_style->getTitleAddText().isEmpty()) {
-        window_title += " - " + m_network_style->getTitleAddText();
+    } else if (!m_network_style.getTitleAddText().isEmpty()) {
+        window_title += " - " + m_network_style.getTitleAddText();
     }
     setWindowTitle(window_title);
 }
@@ -1798,6 +1812,9 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
                 m_status->setTip(checked, false, 0.8, {});
                 replay->showHide(false, true);
             }, main});
+            steps->push_back({"about", [this] { aboutClicked(); }, [] {
+                return qobject_cast<HelpMessageDialog*>(QApplication::activeModalWidget());
+            }});
             auto options = [] { return qobject_cast<OptionsDialog*>(QApplication::activeModalWidget()); };
             steps->push_back({"options-main", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_MAIN); }, options});
             steps->push_back({"options-wallet", [this] { openOptionsDialogWithTab(OptionsDialog::TAB_WALLET); }, options});
@@ -1964,7 +1981,7 @@ void BitcoinGUI::captureScreenshots(const QString& dir, int delay_ms)
                 if (replay && replay->isVisible()) grab().save(path);
                 delete replay;
                 m_status->setTip(height, true, 1, {});
-            } else if (peg || modal || detail || (*steps)[i].name.startsWith("options-") || (*steps)[i].name == "encrypt") {
+            } else if (peg || modal || detail || name.startsWith("options-") || name == "encrypt" || name == "about") {
                 auto* address = widget->findChild<QLabel*>((*steps)[i].name == "send-confirm" ? "reviewAddress" : "address_content");
                 if (modal && (!address || !address->isVisible() || address->height() < address->fontMetrics().height() ||
                     address->width() < address->fontMetrics().horizontalAdvance(address->text()))) {

@@ -54,8 +54,9 @@ class Capture:
                    RELIQUIAE_QT_SCREENSHOT_DIR=str(self.shots), **fixture)
         if self.compact:
             env['RELIQUIAE_QT_COMPACT'] = '1'
+        splash = '-splash=1' if 'splash' in pages else '-splash=0'
         with (self.work / 'qt.log').open('w') as log:
-            subprocess.run([BIN / 'qt/elements-qt', '-splash=0', *args], env=env, stdout=log,
+            subprocess.run([BIN / 'qt/elements-qt', splash, *args], env=env, stdout=log,
                            stderr=subprocess.STDOUT, check=True, timeout=90)
 
         # The shot directory was created exclusively for this invocation.

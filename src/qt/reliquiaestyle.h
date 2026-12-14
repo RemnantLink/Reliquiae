@@ -21,7 +21,9 @@ constexpr auto SUFFIX = "reliquiae-pqtest · Test network · No real value";
 
 bool active();
 QColor surface();
+QIcon applicationIcon();
 QIcon brandIcon();
+QPixmap wordmark(int width, qreal scale);
 void setInvalid(QWidget* field, bool invalid);
 QColor accent();
 QColor success();

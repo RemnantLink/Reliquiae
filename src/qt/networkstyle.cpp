@@ -31,8 +31,11 @@ NetworkStyle::NetworkStyle(const QString &_appName, const int iconColorHueShift,
     appName(_appName),
     titleAddText(qApp->translate("SplashScreen", _titleAddText))
 {
-    // load pixmap
-    QPixmap pixmap(appName == "Reliquiae" ? ":/icons/reliquiae" : ":/icons/bitcoin");
+    if (appName == "Reliquiae") {
+        appIcon = Reliquiae::applicationIcon();
+        return;
+    }
+    QPixmap pixmap(":/icons/bitcoin");
 
     if(iconColorHueShift != 0 && iconColorSaturationReduction != 0)
     {
@@ -78,6 +81,12 @@ NetworkStyle::NetworkStyle(const QString &_appName, const int iconColorHueShift,
 
     appIcon             = QIcon(pixmap);
     trayAndWindowIcon   = QIcon(pixmap.scaled(QSize(256,256)));
+}
+
+QIcon NetworkStyle::getTrayAndWindowIcon() const
+{
+    // NetworkStyle is constructed before the user's appearance is loaded.
+    return appName == "Reliquiae" ? Reliquiae::brandIcon() : trayAndWindowIcon;
 }
 
 const NetworkStyle* NetworkStyle::instantiate(const std::string& networkId)

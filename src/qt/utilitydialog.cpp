@@ -35,12 +35,18 @@ HelpMessageDialog::HelpMessageDialog(QWidget *parent, bool about) :
 {
     ui->setupUi(this);
 
-    if (Reliquiae::active()) ui->aboutLogo->setPixmap(QPixmap(":/icons/reliquiae"));
-    QString version = Reliquiae::productName() + " " + tr("version") + " " + QString::fromStdString(FormatFullVersion());
+    const auto number = QString::fromStdString(FormatFullVersion());
+    const QString version = Reliquiae::productName() + " " + tr("version") + " " + number;
 
     if (about)
     {
         setWindowTitle(tr("About %1").arg(Reliquiae::productName()));
+        if (Reliquiae::active()) {
+            ui->aboutLogo->setAccessibleName(Reliquiae::productName());
+            ui->aboutLogo->setScaledContents(false);
+            ui->aboutLogo->setFixedWidth(192);
+            ui->aboutLogo->setPixmap(Reliquiae::wordmark(ui->aboutLogo->width(), devicePixelRatioF()));
+        }
 
         std::string licenseInfo = LicenseInfo();
         /// HTML-format the license message from the core
@@ -55,7 +61,8 @@ HelpMessageDialog::HelpMessageDialog(QWidget *parent, bool about) :
         ui->aboutMessage->setTextFormat(Qt::RichText);
         ui->scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         text = version + "\n" + QString::fromStdString(FormatParagraph(licenseInfo));
-        ui->aboutMessage->setText(version + "<br><br>" + licenseInfoHTML);
+        const auto heading = Reliquiae::active() ? tr("Version %1").arg(number) : version;
+        ui->aboutMessage->setText(heading + "<br><br>" + licenseInfoHTML);
         ui->aboutMessage->setWordWrap(true);
         ui->helpMessage->setVisible(false);
     } else {

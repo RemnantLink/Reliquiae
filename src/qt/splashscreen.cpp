@@ -65,52 +65,59 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     gradient.setColorAt(1, QColor(247,247,247));
     QRect rGradient(QPoint(0,0), splashSize);
     if (Reliquiae::active()) {
+        setWindowIcon(networkStyle->getTrayAndWindowIcon());
         pixPaint.fillRect(rGradient, Reliquiae::surface());
         pixPaint.setPen(Reliquiae::muted());
+        // The approved lockup replaces both the stand-alone icon and the typeset title.
+        pixPaint.drawPixmap(paddingRight, paddingTop, Reliquiae::wordmark(320, devicePixelRatio));
+        pixPaint.setFont(QFont(font, 15));
+        pixPaint.drawText(paddingRight, 160, versionText);
+        pixPaint.setFont(QFont(font, 10));
+        pixPaint.drawText(QRect(paddingRight, 180, 480 - 2 * paddingRight, 80),
+                          Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, copyrightText);
     } else {
         pixPaint.fillRect(rGradient, gradient);
-    }
+        // draw the bitcoin icon, expected size of PNG: 1024x1024
+        int _32 = 32 / devicePixelRatio;
+        QRect rectIcon(QPoint(0, 0), QSize(pixmap.size().height()/(2*devicePixelRatio)+_32*2, pixmap.size().height()/(2 * devicePixelRatio)+_32*2));
 
-    // draw the bitcoin icon, expected size of PNG: 1024x1024
-    int _32 = 32 / devicePixelRatio;
-    QRect rectIcon(QPoint(0, 0), QSize(pixmap.size().height()/(2*devicePixelRatio)+_32*2, pixmap.size().height()/(2 * devicePixelRatio)+_32*2));
+        const QSize requiredSize(1024,1024);
+        QPixmap icon(networkStyle->getAppIcon().pixmap(requiredSize));
 
-    const QSize requiredSize(1024,1024);
-    QPixmap icon(networkStyle->getAppIcon().pixmap(requiredSize));
+        pixPaint.drawPixmap(rectIcon, icon);
 
-    pixPaint.drawPixmap(rectIcon, icon);
+        // check font size and drawing with
+        pixPaint.setFont(QFont(font, 33*fontFactor));
+        QFontMetrics fm = pixPaint.fontMetrics();
+        int titleTextWidth = GUIUtil::TextWidth(fm, titleText);
+        if (titleTextWidth > 176) {
+            fontFactor = fontFactor * 176 / titleTextWidth;
+        }
 
-    // check font size and drawing with
-    pixPaint.setFont(QFont(font, 33*fontFactor));
-    QFontMetrics fm = pixPaint.fontMetrics();
-    int titleTextWidth = GUIUtil::TextWidth(fm, titleText);
-    if (titleTextWidth > 176) {
-        fontFactor = fontFactor * 176 / titleTextWidth;
-    }
+        pixPaint.setFont(QFont(font, 33*fontFactor));
+        fm = pixPaint.fontMetrics();
+        titleTextWidth  = GUIUtil::TextWidth(fm, titleText);
+        pixPaint.drawText(pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight,paddingTop,titleText);
 
-    pixPaint.setFont(QFont(font, 33*fontFactor));
-    fm = pixPaint.fontMetrics();
-    titleTextWidth  = GUIUtil::TextWidth(fm, titleText);
-    pixPaint.drawText(pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight,paddingTop,titleText);
+        pixPaint.setFont(QFont(font, 15*fontFactor));
 
-    pixPaint.setFont(QFont(font, 15*fontFactor));
+        // if the version string is too long, reduce size
+        fm = pixPaint.fontMetrics();
+        int versionTextWidth  = GUIUtil::TextWidth(fm, versionText);
+        if(versionTextWidth > titleTextWidth+paddingRight-10) {
+            pixPaint.setFont(QFont(font, 10*fontFactor));
+            titleVersionVSpace -= 5;
+        }
+        pixPaint.drawText(pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight+2,paddingTop+titleVersionVSpace,versionText);
 
-    // if the version string is too long, reduce size
-    fm = pixPaint.fontMetrics();
-    int versionTextWidth  = GUIUtil::TextWidth(fm, versionText);
-    if(versionTextWidth > titleTextWidth+paddingRight-10) {
-        pixPaint.setFont(QFont(font, 10*fontFactor));
-        titleVersionVSpace -= 5;
-    }
-    pixPaint.drawText(pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight+2,paddingTop+titleVersionVSpace,versionText);
-
-    // draw copyright stuff
-    {
-        pixPaint.setFont(QFont(font, 10*fontFactor));
-        const int x = pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight;
-        const int y = paddingTop+titleCopyrightVSpace;
-        QRect copyrightRect(x, y, pixmap.width() - x - paddingRight, pixmap.height() - y);
-        pixPaint.drawText(copyrightRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, copyrightText);
+        // draw copyright stuff
+        {
+            pixPaint.setFont(QFont(font, 10*fontFactor));
+            const int x = pixmap.width()/devicePixelRatio-titleTextWidth-paddingRight;
+            const int y = paddingTop+titleCopyrightVSpace;
+            QRect copyrightRect(x, y, pixmap.width() - x - paddingRight, pixmap.height() - y);
+            pixPaint.drawText(copyrightRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, copyrightText);
+        }
     }
 
     // draw additional text if special network
@@ -118,7 +125,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
         QFont boldFont = QFont(font, 10*fontFactor);
         boldFont.setWeight(QFont::Bold);
         pixPaint.setFont(boldFont);
-        fm = pixPaint.fontMetrics();
+        const auto fm = pixPaint.fontMetrics();
         int titleAddTextWidth  = GUIUtil::TextWidth(fm, titleAddText);
         pixPaint.drawText(pixmap.width()/devicePixelRatio-titleAddTextWidth-10,15,titleAddText);
     }

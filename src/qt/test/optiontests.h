@@ -22,6 +22,7 @@ private Q_SLOTS:
     void networkStatus();
     void peerSessions();
     void federationReorg();
+    void brandArtwork();
     void setupDirectory();
     void syncProgress();
     void startupPolicy();

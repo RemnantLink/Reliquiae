@@ -14,6 +14,7 @@
 #include <qt/optionsdialog.h>
 #include <qt/reliquiaestyle.h>
 #include <qt/test/optiontests.h>
+#include <qt/utilitydialog.h>
 #include <test/util/setup_common.h>
 #include <util/system.h>
 
@@ -221,6 +222,50 @@ struct PqPreferences {
     }
 };
 } // namespace
+
+void OptionTests::brandArtwork()
+{
+    PqPreferences preferences;
+    QScopedPointer<const NetworkStyle> network(NetworkStyle::instantiate(CBaseChainParams::PQTEST));
+    QScopedPointer<QWidget> header(Reliquiae::header(false));
+    auto* mark = header->findChild<QLabel*>("brandMark");
+    QVERIFY(mark);
+    const QColor navy("#01163a");
+    HelpMessageDialog about(nullptr, true);
+    auto* logo = about.findChild<QLabel*>("aboutLogo");
+    QVERIFY(logo);
+    for (bool dark : {false, true, false}) {
+        QSettings().setValue("appearance", dark ? "dark" : "light");
+        Reliquiae::applyAppearance();
+        const auto corner = dark ? QColor(Qt::transparent) : navy;
+        QCOMPARE(GUIUtil::GetImage(mark).pixelColor(0, 0), corner);
+        for (int size : {16, 32, 64}) {
+            const auto icon = network->getTrayAndWindowIcon().pixmap(size).toImage();
+            QCOMPARE(icon.width(), qRound(size * icon.devicePixelRatio()));
+            QCOMPARE(icon.pixelColor(0, 0), corner);
+            if (!dark && icon.width() == 16) {
+                QCOMPARE(icon, QImage(":/icons/reliquiae-16").convertToFormat(icon.format()));
+            }
+            QCOMPARE(network->getAppIcon().pixmap(size).toImage().pixelColor(0, 0), navy);
+            // Both strokes must survive downsampling, without the accent tint.
+            bool cyan{false}, teal{false};
+            for (int y = 0; y < icon.height(); ++y) {
+                for (int x = 0; x < icon.width(); ++x) {
+                    const auto pixel = icon.pixelColor(x, y);
+                    if (pixel.alpha() < 128 || pixel.green() < 130) continue;
+                    cyan |= pixel.blue() > pixel.green();
+                    teal |= pixel.blue() < pixel.green();
+                }
+            }
+            QVERIFY(cyan && teal);
+        }
+        const auto wordmark = GUIUtil::GetImage(logo);
+        QCOMPARE(wordmark.width(), qRound(logo->width() * logo->devicePixelRatioF()));
+        QCOMPARE(wordmark.pixelColor(0, 0).alpha(), 0);
+        // Sample the upright of the first letter.
+        QCOMPARE(wordmark.pixelColor(wordmark.width() / 4, wordmark.height() / 2), dark ? QColor(Qt::white) : navy);
+    }
+}
 
 void OptionTests::setupDirectory()
 {
