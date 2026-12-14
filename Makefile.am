@@ -52,7 +52,8 @@ DIST_CONTRIB = \
 
 DIST_SHARE = \
   $(top_srcdir)/share/genbuild.sh \
-  $(top_srcdir)/share/rpcauth
+  $(top_srcdir)/share/rpcauth \
+  $(wildcard $(top_srcdir)/share/pixmaps/bitcoin*.png $(top_srcdir)/share/pixmaps/bitcoin*.xpm)
 
 BIN_CHECKS=$(top_srcdir)/contrib/devtools/symbol-check.py \
            $(top_srcdir)/contrib/devtools/security-check.py \
