@@ -98,7 +98,7 @@ and references.
 ## Transaction Layout and Size Considerations
 
 The layout and fields of a Confidential Transaction are described in
-[elements-tx-format.md](./elements-tx-format.md).
+[reliquiae-tx-format.md](./reliquiae-tx-format.md).
 
 Confidential Transactions are significantly larger than
 non-confidential transactions due to the addition of the range and
@@ -231,7 +231,7 @@ optional change output, and optionally at least one output for
 reissuance tokens.
 
 See the elements transaction format document
-[elements-tx-format.md](./elements-tx-format.md) for more information.
+[reliquiae-tx-format.md](./reliquiae-tx-format.md) for more information.
 
 The private key used to blind the amount of an issuance or reissuance
 input may be revealed or imported into an Elements wallet, using the

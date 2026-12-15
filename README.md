@@ -49,8 +49,19 @@ Follow the [macOS](doc/build-osx.md), [Unix](doc/build-unix.md) or
 make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 ```
 
-Run a test node with `src/elementsd -chain=reliquiae-pqtest` or the wallet with
-`src/qt/elements-qt -chain=reliquiae-pqtest`. A local four-member test network
+Run the wallet with `src/qt/reliquiae-qt` or the node with `src/reliquiaed`.
+Both default to `reliquiae-pqtest`. Use `src/reliquiae-cli` for RPC.
+The daemon requires a Bitcoin regtest backend for peg validation. For an
+isolated test without peg validation, run `src/reliquiaed -validatepegin=0`.
+Use `-chain=` to select another network. Other tools include
+`reliquiae-wallet`, `reliquiae-tx` and `reliquiae-util`.
+
+The optional `reliquiae.conf` goes in `~/.reliquiae` on Linux,
+`~/Library/Application Support/Reliquiae` on macOS, or
+`%APPDATA%\Reliquiae` on Windows. The test network starts with a fresh
+data directory. Existing Elements wallets, settings and data are not migrated.
+
+A local four-member test network
 is in [`contrib/pqtest-devnet`](contrib/pqtest-devnet). See
 [development and verification](doc/reliquiae-development.md) for the security
 backports and tested build.
@@ -79,10 +90,10 @@ Modes
 
 Elements supports a few different pre-set chains for syncing. Note though some are intended for QA and debugging only:
 
-* Liquid mode: `elementsd -chain=liquidv1` (syncs with Liquid network)
-* Bitcoin mainnet mode: `elementsd -chain=main` (not intended to be run for commerce)
-* Bitcoin testnet mode: `elementsd -chain=testnet3`
-* Bitcoin regtest mode: `elementsd -chain=regtest`
+* Liquid mode: `reliquiaed -chain=liquidv1` (syncs with Liquid network)
+* Bitcoin mainnet mode: `reliquiaed -chain=main` (not intended to be run for commerce)
+* Bitcoin testnet mode: `reliquiaed -chain=test`
+* Bitcoin regtest mode: `reliquiaed -chain=regtest`
 * Elements custom chains: Any other `-chain=` argument. It has regtest-like default parameters that can be over-ridden by the user by a rich set of start-up options.
 
 Confidential Assets

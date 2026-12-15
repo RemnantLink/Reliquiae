@@ -2,7 +2,7 @@
 
 **Updated for MacOS [11.2](https://www.apple.com/macos/big-sur/)**
 
-This guide describes how to build elementsd, command-line utilities, and GUI on macOS
+This guide describes how to build reliquiaed, command-line utilities, and GUI on macOS
 
 ## Dependencies
 
@@ -50,7 +50,7 @@ macOS comes with a built-in Terminal located in:
 ### 1. Xcode Command Line Tools
 
 The Xcode Command Line Tools are a collection of build tools for macOS.
-These tools must be installed in order to build Elements Core from source.
+These tools must be installed in order to build Reliquiae Core from source.
 
 To install, run the following command from your terminal:
 
@@ -82,21 +82,21 @@ To install, run the following from your terminal:
 brew install automake libtool boost pkg-config libevent
 ```
 
-### 4. Clone Elements repository
+### 4. Clone Reliquiae repository
 
 `git` should already be installed by default on your system.
-Now that all the required dependencies are installed, let's clone the Elements Core repository to a directory.
+Now that all the required dependencies are installed, let's clone the Reliquiae Core repository to a directory.
 All build scripts and commands will run from this directory.
 
 ``` bash
-git clone https://github.com/ElementsProject/elements.git
+git clone https://github.com/RemnantLink/Reliquiae.git
 ```
 
 ### 5. Install Optional Dependencies
 
 #### Wallet Dependencies
 
-It is not necessary to build wallet functionality to run `elementsd` or  `elements-qt`.
+It is not necessary to build wallet functionality to run `reliquiaed` or  `reliquiae-qt`.
 To enable legacy wallets, you must install `berkeley-db@4`.
 To enable [descriptor wallets](https://github.com/bitcoin/bitcoin/blob/master/doc/descriptors.md), `sqlite` is required.
 Skip `berkeley-db@4` if you intend to *exclusively* use descriptor wallets.
@@ -123,7 +123,7 @@ install anything.
 
 ###### Qt
 
-Elements Core includes a GUI built with the cross-platform Qt Framework.
+Reliquiae Core includes a GUI built with the cross-platform Qt Framework.
 To compile the GUI, we need to install `qt@5`.
 Skip if you don't intend to use the GUI.
 
@@ -206,7 +206,7 @@ brew install python
 
 #### Deploy Dependencies
 
-You can deploy a `.dmg` containing the Elements Core application using `make deploy`.
+You can deploy a `.dmg` containing the Reliquiae Core application using `make deploy`.
 This command depends on a couple of python packages, so it is required that you have `python` installed.
 
 Ensuring that `python` is installed, you can install the deploy dependencies by running the following commands in your terminal:
@@ -215,11 +215,11 @@ Ensuring that `python` is installed, you can install the deploy dependencies by 
 pip3 install ds_store mac_alias
 ```
 
-## Building Elements Core
+## Building Reliquiae Core
 
 ### 1. Configuration
 
-There are many ways to configure Elements Core, here are a few common examples:
+There are many ways to configure Reliquiae Core, here are a few common examples:
 
 ##### Wallet (BDB + SQlite) Support, No GUI:
 
@@ -264,7 +264,7 @@ Examine the output of the following command for a full list of configuration opt
 ### 2. Compile
 
 After configuration, you are ready to compile.
-Run the following in your terminal to compile Elements Core:
+Run the following in your terminal to compile Reliquiae Core:
 
 ``` bash
 make        # use "-j N" here for N parallel jobs
@@ -279,41 +279,40 @@ You can also create a  `.dmg` containing the `.app` bundle by running the follow
 make deploy
 ```
 
-## Running Elements Core
+## Running Reliquiae Core
 
-Elements Core should now be available at `./src/elementsd`.
-If you compiled support for the GUI, it should be available at `./src/qt/elements-qt`.
+Reliquiae Core should now be available at `./src/reliquiaed`.
+If you compiled support for the GUI, it should be available at `./src/qt/reliquiae-qt`.
 
-The first time you run `elementsd` or `elements-qt`, it will start downloading the blockchain.
-This process could take many hours, or even days on slower than average systems.
+The default chain is `reliquiae-pqtest`. See the [project README](../README.md) for peer and peg setup.
 
 By default, blockchain and wallet data files will be stored in:
 
 ``` bash
-/Users/${USER}/Library/Application Support/Elements/
+/Users/${USER}/Library/Application Support/Reliquiae/
 ```
 
 Before running, you may create an empty configuration file:
 
 ```shell
-mkdir -p "/Users/${USER}/Library/Application Support/Elements"
+mkdir -p "/Users/${USER}/Library/Application Support/Reliquiae"
 
-touch "/Users/${USER}/Library/Application Support/Elements/elements.conf"
+touch "/Users/${USER}/Library/Application Support/Reliquiae/reliquiae.conf"
 
-chmod 600 "/Users/${USER}/Library/Application Support/Elements/elements.conf"
+chmod 600 "/Users/${USER}/Library/Application Support/Reliquiae/reliquiae.conf"
 ```
 
 You can monitor the download process by looking at the debug.log file:
 
 ```shell
-tail -f $HOME/Library/Application\ Support/Elements/debug.log
+tail -f $HOME/Library/Application\ Support/Reliquiae/reliquiae-pqtest/debug.log
 ```
 
 ## Other commands:
 
 ```shell
-./src/elementsd -daemon      # Starts the elements daemon.
-./src/elements-cli --help    # Outputs a list of command-line options.
-./src/elements-cli help      # Outputs a list of RPC commands when the daemon is running.
-./src/qt/elements-qt -server # Starts the elements-qt server mode, allows elements-cli control
+./src/reliquiaed -daemon      # Starts the Reliquiae daemon.
+./src/reliquiae-cli --help    # Outputs a list of command-line options.
+./src/reliquiae-cli help      # Outputs a list of RPC commands when the daemon is running.
+./src/qt/reliquiae-qt -server # Starts the reliquiae-qt server mode, allows reliquiae-cli control
 ```

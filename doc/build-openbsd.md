@@ -2,7 +2,7 @@ OpenBSD build guide
 ======================
 (updated for OpenBSD 6.9)
 
-This guide describes how to build bitcoind, bitcoin-qt, and command-line utilities on OpenBSD.
+This guide describes how to build reliquiaed, reliquiae-qt, and command-line utilities on OpenBSD.
 
 Preparation
 -------------
