@@ -1,13 +1,64 @@
+<p align="center"><img src="src/qt/res/icons/reliquiae-wordmark.png" alt="Reliquiae" width="360"></p>
+
 # Reliquiae
 
-This development branch updates the repository to Elements 23.3.4 and includes
-additional security backports and build fixes. The upstream Elements history,
-licence and documentation are retained below.
+Reliquiae is a Bitcoin sidechain for communities that may be cut off from the
+internet. It is built on [Elements](https://github.com/ElementsProject/elements)
+and Bitcoin Core, and its test network uses hybrid signatures that combine
+classical and post-quantum cryptography.
 
-See [development and verification](doc/reliquiae-development.md) for the tested
-build, security changes and local regtest workflow. This branch does not define
-a production Reliquiae genesis, federation or Bitcoin withdrawal service. Use
-regtest for development; do not send real funds to a test network.
+**Test network only. Coins on it have no real value.** Website:
+[reliquiae.org](https://reliquiae.org).
+
+<p align="center"><img src="doc/images/reliquiae-peg.png" alt="Bitcoin and Reliquiae chains side by side, linked by peg-in and peg-out" width="560"></p>
+
+## What is in this branch
+
+- **Hybrid spends.** Outputs on the `reliquiae-pqtest` chain need both a
+  Schnorr signature and an ML-DSA-65 signature. Nodes reject a spend if either
+  is missing or invalid.
+- **Federation-signed blocks.** Three of four federation members sign each
+  block with both algorithms. The federation keys are public test keys, so
+  anyone can sign a competing history.
+- **Hybrid peer connections.** Nodes agree a shared secret with X-Wing
+  (X25519 + ML-KEM-768) and can authenticate peers with hybrid signatures.
+- **Test peg.** Peg-in and peg-out against a Bitcoin regtest. Bitcoin-side
+  custody is a classical 3-of-4 multisig: Bitcoin checks ECDSA only. A burn
+  does not guarantee a payout.
+- **Reliquiae-Qt.** A desktop wallet and node with overview, send, receive,
+  transaction history, federation status and the peg screens.
+
+Post-quantum code uses the published `mldsa-native` and `mlkem-native`
+libraries and Monocypher for X25519. **No part of Reliquiae has been
+independently audited.** Carrying Reliquiae over the RemnantLink radio mesh is
+designed and in testing, not yet verified over the air.
+
+<p align="center">
+<img src="doc/images/reliquiae-qt-overview-light.png" alt="Reliquiae-Qt overview screen" width="49%">
+<img src="doc/images/reliquiae-qt-node-federation-dark.png" alt="Reliquiae-Qt federation status screen" width="49%">
+</p>
+
+## Build
+
+Follow the [macOS](doc/build-osx.md), [Unix](doc/build-unix.md) or
+[Windows](doc/build-windows.md) guide, then:
+
+```sh
+./autogen.sh
+./configure --with-gui=qt5
+make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+```
+
+Run a test node with `src/elementsd -chain=reliquiae-pqtest` or the wallet with
+`src/qt/elements-qt -chain=reliquiae-pqtest`. A local four-member test network
+is in [`contrib/pqtest-devnet`](contrib/pqtest-devnet). See
+[development and verification](doc/reliquiae-development.md) for the security
+backports and tested build.
+
+## Licence
+
+MIT, as Elements and Bitcoin Core. See [COPYING](COPYING). The upstream
+Elements README follows.
 
 ---
 
