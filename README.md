@@ -1,4 +1,9 @@
-<p align="center"><img src="src/qt/res/icons/reliquiae-wordmark.png" alt="Reliquiae" width="360"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/qt/res/icons/reliquiae-wordmark.png">
+    <img src="src/qt/res/icons/reliquiae-wordmark-light.png" alt="Reliquiae" width="360">
+  </picture>
+</p>
 
 # Reliquiae
 
