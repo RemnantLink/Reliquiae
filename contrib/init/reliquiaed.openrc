@@ -1,0 +1,87 @@
+#!/sbin/openrc-run
+
+RELIQUIAED_DEFAULT_DATADIR="/var/lib/reliquiaed"
+
+RELIQUIAED_CONFIGFILE=${RELIQUIAED_CONFIGFILE:-/etc/reliquiae/reliquiae.conf}
+RELIQUIAED_PIDDIR=${RELIQUIAED_PIDDIR:-/var/run/reliquiaed}
+RELIQUIAED_PIDFILE=${RELIQUIAED_PIDFILE:-${RELIQUIAED_PIDDIR}/reliquiaed.pid}
+RELIQUIAED_DATADIR=${RELIQUIAED_DATADIR:-${RELIQUIAED_DEFAULT_DATADIR}}
+RELIQUIAED_USER=${RELIQUIAED_USER:-${RELIQUIAE_USER:-reliquiae}}
+RELIQUIAED_GROUP=${RELIQUIAED_GROUP:-reliquiae}
+RELIQUIAED_BIN=${RELIQUIAED_BIN:-/usr/bin/reliquiaed}
+RELIQUIAED_NICE=${RELIQUIAED_NICE:-${NICELEVEL:-0}}
+RELIQUIAED_OPTS="${RELIQUIAED_OPTS:-${RELIQUIAE_OPTS}}"
+
+name="Reliquiae Core Daemon"
+description="Reliquiae cryptocurrency P2P network daemon"
+
+command="/usr/bin/reliquiaed"
+command_args="-pid=\"${RELIQUIAED_PIDFILE}\" \
+		-conf=\"${RELIQUIAED_CONFIGFILE}\" \
+		-datadir=\"${RELIQUIAED_DATADIR}\" \
+		-daemon \
+		${RELIQUIAED_OPTS}"
+
+required_files="${RELIQUIAED_CONFIGFILE}"
+start_stop_daemon_args="-u ${RELIQUIAED_USER} \
+			-N ${RELIQUIAED_NICE} -w 2000"
+pidfile="${RELIQUIAED_PIDFILE}"
+
+# The retry schedule to use when stopping the daemon. Could be either
+# a timeout in seconds or multiple signal/timeout pairs (like
+# "SIGKILL/180 SIGTERM/300")
+retry="${RELIQUIAED_SIGTERM_TIMEOUT}"
+
+depend() {
+	need localmount net
+}
+
+# verify
+# 1) that the datadir exists and is writable (or create it)
+# 2) that a directory for the pid exists and is writable
+# 3) ownership and permissions on the config file
+start_pre() {
+	checkpath \
+	-d \
+	--mode 0750 \
+	--owner "${RELIQUIAED_USER}:${RELIQUIAED_GROUP}" \
+	"${RELIQUIAED_DATADIR}"
+
+	checkpath \
+	-d \
+	--mode 0755 \
+	--owner "${RELIQUIAED_USER}:${RELIQUIAED_GROUP}" \
+	"${RELIQUIAED_PIDDIR}"
+
+	checkpath -f \
+	-o "${RELIQUIAED_USER}:${RELIQUIAED_GROUP}" \
+	-m 0660 \
+	"${RELIQUIAED_CONFIGFILE}"
+
+	checkconfig || return 1
+}
+
+checkconfig()
+{
+	if grep -qs '^rpcuser=' "${RELIQUIAED_CONFIGFILE}" && \
+		! grep -qs '^rpcpassword=' "${RELIQUIAED_CONFIGFILE}" ; then
+		eerror ""
+		eerror "ERROR: You must set a secure rpcpassword to run reliquiaed."
+		eerror "The setting must appear in ${RELIQUIAED_CONFIGFILE}"
+		eerror ""
+		eerror "This password is security critical to securing wallets "
+		eerror "and must not be the same as the rpcuser setting."
+		eerror "You can generate a suitable random password using the following "
+		eerror "command from the shell:"
+		eerror ""
+		eerror "bash -c 'tr -dc a-zA-Z0-9 < /dev/urandom | head -c32 && echo'"
+		eerror ""
+		eerror "It is recommended that you also set alertnotify so you are "
+		eerror "notified of problems:"
+		eerror ""
+		eerror "ie: alertnotify=echo %%s | mail -s \"Reliquiae Alert\"" \
+			"admin@foo.com"
+		eerror ""
+		return 1
+	fi
+}

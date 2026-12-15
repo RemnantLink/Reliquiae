@@ -5,13 +5,8 @@
   <key>LSMinimumSystemVersion</key>
   <string>10.15.0</string>
 
-  <key>LSArchitecturePriority</key>
-  <array>
-    <string>x86_64</string>
-  </array>
-
   <key>CFBundleIconFile</key>
-  <string>bitcoin.icns</string>
+  <string>reliquiae.icns</string>
 
   <key>CFBundlePackageType</key>
   <string>APPL</string>
@@ -34,36 +29,22 @@
   <string>????</string>
 
   <key>CFBundleExecutable</key>
-  <string>Elements-Qt</string>
+  <string>Reliquiae-Qt</string>
 
   <key>CFBundleName</key>
-  <string>Elements-Qt</string>
+  <string>Reliquiae-Qt</string>
 
   <key>LSHasLocalizedDisplayName</key>
   <true/>
 
   <key>CFBundleIdentifier</key>
-  <string>org.elementsproject.Elements-Qt</string>
-
-  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeRole</key>
-      <string>Editor</string>
-      <key>CFBundleURLName</key>
-      <string>org.bitcoin.BitcoinPayment</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-        <string>bitcoin</string>
-      </array>
-    </dict>
-  </array>
+  <string>org.reliquiae.Reliquiae-Qt</string>
 
   <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 
   <key>NSHighResolutionCapable</key>
-    <string>True</string>
+    <true/>
 
   <key>LSApplicationCategoryType</key>
     <string>public.app-category.finance</string>

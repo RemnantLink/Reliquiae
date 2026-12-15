@@ -1,41 +1,37 @@
 # It is not recommended to modify this file in-place, because it will
 # be overwritten during package upgrades. If you want to add further
 # options or overwrite existing ones then use
-# $ systemctl edit elementsd.service
+# $ systemctl edit reliquiaed.service
 # See "man systemd.service" for details.
 
 # Note that almost all daemon options could be specified in
-# /etc/bitcoin/elements.conf, but keep in mind those explicitly
+# /etc/reliquiae/reliquiae.conf, but keep in mind those explicitly
 # specified as arguments in ExecStart= will override those in the
 # config file.
 
 [Unit]
-Description=Elements daemon
-Documentation=https://github.com/ElementsProject/elements/blob/master/doc/init.md
+Description=Reliquiae daemon
+Documentation=https://github.com/RemnantLink/Reliquiae/blob/master/doc/init.md
 
 # https://www.freedesktop.org/wiki/Software/systemd/NetworkTarget/
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/elementsd -daemonwait \
-                            -pid=/run/elementsd/elementsd.pid \
-                            -conf=/etc/elements/elements.conf \
-                            -datadir=/var/lib/elementsd
+ExecStart=/usr/bin/reliquiaed -daemonwait \
+                            -pid=/run/reliquiaed/reliquiaed.pid \
+                            -conf=/etc/reliquiae/reliquiae.conf \
+                            -datadir=/var/lib/reliquiaed
 
 # Make sure the config directory is readable by the service user
 PermissionsStartOnly=true
-ExecStartPre=/bin/chgrp elements /etc/elements
-
-# Make sure the config directory is readable by the service user
-PermissionsStartOnly=true
-ExecStartPre=/bin/chgrp bitcoin /etc/bitcoin
+ExecStartPre=/bin/chgrp reliquiae /etc/reliquiae
 
 # Process management
 ####################
 
 Type=forking
-PIDFile=/run/elementsd/elementsd.pid
+PIDFile=/run/reliquiaed/reliquiaed.pid
 Restart=on-failure
 TimeoutStartSec=infinity
 TimeoutStopSec=600
@@ -43,20 +39,20 @@ TimeoutStopSec=600
 # Directory creation and permissions
 ####################################
 
-# Run as elements:elements
-User=elements
-Group=elements
+# Run as reliquiae:reliquiae
+User=reliquiae
+Group=reliquiae
 
-# /run/elementsd
-RuntimeDirectory=elementsd
+# /run/reliquiaed
+RuntimeDirectory=reliquiaed
 RuntimeDirectoryMode=0710
 
-# /etc/elements
-ConfigurationDirectory=elements
+# /etc/reliquiae
+ConfigurationDirectory=reliquiae
 ConfigurationDirectoryMode=0710
 
-# /var/lib/elementsd
-StateDirectory=elementsd
+# /var/lib/reliquiaed
+StateDirectory=reliquiaed
 StateDirectoryMode=0710
 
 # Hardening measures

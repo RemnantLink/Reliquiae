@@ -177,12 +177,12 @@ QT_RES_FONTS = \
 QT_RES_ICONS = \
   qt/res/icons/add.png \
   qt/res/icons/address-book.png \
-  qt/res/icons/bitcoin.ico \
-  qt/res/icons/bitcoin_testnet.ico \
+  qt/res/icons/reliquiae.ico \
+  qt/res/icons/reliquiae_testnet.ico \
   qt/res/icons/bitcoin.png \
   qt/res/icons/down.png \
   qt/res/icons/reliquiae.png \
-  $(top_srcdir)/share/pixmaps/bitcoin16.png \
+  $(top_srcdir)/share/pixmaps/reliquiae16.png \
   qt/res/icons/reliquiae-app.png \
   qt/res/icons/reliquiae-wordmark.png \
   qt/res/icons/reliquiae-wordmark-light.png \

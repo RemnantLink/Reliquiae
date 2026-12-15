@@ -1,0 +1,33 @@
+# /etc/conf.d/reliquiaed: config file for /etc/init.d/reliquiaed
+
+# Config file location
+#RELIQUIAED_CONFIGFILE="/etc/reliquiae/reliquiae.conf"
+
+# What directory to write pidfile to?  (created and owned by $RELIQUIAED_USER)
+#RELIQUIAED_PIDDIR="/var/run/reliquiaed"
+
+# What filename to give the pidfile
+#RELIQUIAED_PIDFILE="${RELIQUIAED_PIDDIR}/reliquiaed.pid"
+
+# Where to write reliquiaed data (be mindful that the blockchain is large)
+#RELIQUIAED_DATADIR="/var/lib/reliquiaed"
+
+# User and group to own reliquiaed process
+#RELIQUIAED_USER="reliquiae"
+#RELIQUIAED_GROUP="reliquiae"
+
+# Path to reliquiaed executable
+#RELIQUIAED_BIN="/usr/bin/reliquiaed"
+
+# Nice value to run reliquiaed under
+#RELIQUIAED_NICE=0
+
+# Additional options (avoid -conf and -datadir, use flags above)
+#RELIQUIAED_OPTS=""
+
+# The timeout in seconds OpenRC will wait for reliquiaed to terminate
+# after a SIGTERM has been raised.
+# Note that this will be mapped as argument to start-stop-daemon's
+# '--retry' option, which means you can specify a retry schedule
+# here. For more information see man 8 start-stop-daemon.
+RELIQUIAED_SIGTERM_TIMEOUT=600

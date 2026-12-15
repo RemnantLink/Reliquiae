@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Reliquiae Core
+Comment=Run the Reliquiae test network wallet
+Exec=reliquiae-qt
+Icon=reliquiae
+Terminal=false
+Categories=Finance;Network;
+StartupWMClass=Reliquiae-Qt
