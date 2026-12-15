@@ -92,7 +92,7 @@ class TestNode():
         # Note that common args are set in the config file (see initialize_datadir)
         self.extra_args = extra_args
         self.version = version
-        # Configuration for logging is set as command-line args rather than in the bitcoin.conf file.
+        # Configuration for logging is set as command-line args rather than in the reliquiae.conf file.
         # This means that starting a bitcoind using the temp dir to debug a failed test won't
         # spam debug.log.
         self.args = [
@@ -120,7 +120,10 @@ class TestNode():
         if self.version_is_at_least(219900):
             self.args.append("-logsourcelocations")
 
-        self.cli = TestNodeCLI(bitcoin_cli, self.datadir, self.chain)
+        # Historical Elements releases look for a different config filename.
+        if self.version:
+            self.args.append("-conf=" + self.bitcoinconf)
+        self.cli = TestNodeCLI(bitcoin_cli, self.datadir, self.chain, conf=self.bitcoinconf if self.version else None)
         self.use_cli = use_cli
         self.start_perf = start_perf
 
@@ -694,8 +697,9 @@ def arg_to_cli(arg):
 
 
 class TestNodeCLI():
-    """Interface to bitcoin-cli for an individual node"""
-    def __init__(self, binary, datadir, chain):
+    """Interface to reliquiae-cli for an individual node"""
+    def __init__(self, binary, datadir, chain, *, conf=None):
+        self.conf = conf
         self.options = []
         self.binary = binary
         self.datadir = datadir
@@ -704,8 +708,8 @@ class TestNodeCLI():
         self.log = logging.getLogger('TestFramework.bitcoincli')
 
     def __call__(self, *options, input=None):
-        # TestNodeCLI is callable with bitcoin-cli command-line options
-        cli = TestNodeCLI(self.binary, self.datadir, self.chain)
+        # TestNodeCLI is callable with reliquiae-cli command-line options
+        cli = TestNodeCLI(self.binary, self.datadir, self.chain, conf=self.conf)
         cli.options = [str(o) for o in options]
         cli.input = input
         return cli
@@ -723,17 +727,20 @@ class TestNodeCLI():
         return results
 
     def send_cli(self, command=None, *args, **kwargs):
-        """Run bitcoin-cli command. Deserializes returned string as python object."""
+        """Run reliquiae-cli command. Deserializes returned string as python object."""
         pos_args = [arg_to_cli(arg) for arg in args]
         named_args = [str(key) + "=" + arg_to_cli(value) for (key, value) in kwargs.items()]
-        assert not (pos_args and named_args), "Cannot use positional arguments and named arguments in the same bitcoin-cli call"
-        p_args = [self.binary, "-datadir=" + self.datadir, "-chain=" + self.chain] + self.options
+        assert not (pos_args and named_args), "Cannot use positional arguments and named arguments in the same reliquiae-cli call"
+        p_args = [self.binary, "-datadir=" + self.datadir, "-chain=" + self.chain]
+        if self.conf:
+            p_args.append("-conf=" + self.conf)
+        p_args += self.options
         if named_args:
             p_args += ["-named"]
         if command is not None:
             p_args += [command]
         p_args += pos_args + named_args
-        self.log.debug("Running bitcoin-cli {}".format(p_args[2:]))
+        self.log.debug("Running reliquiae-cli {}".format(p_args[2:]))
         process = subprocess.Popen(p_args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         cli_stdout, cli_stderr = process.communicate(input=self.input)
         returncode = process.poll()

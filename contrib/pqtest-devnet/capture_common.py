@@ -44,7 +44,7 @@ class Capture:
         self.output = OUTPUT / ('2x' if scale == 2 else '') / ('compact' if compact else '')
         self.work = run / self.output.relative_to(OUTPUT) / theme
         self.shots = self.work / 'shots'
-        self.preferences = self.shots / 'bitcoin.org/Reliquiae.ini'
+        self.preferences = self.shots / 'reliquiae.org/Reliquiae.ini'
         self.preferences.parent.mkdir(parents=True)
         self.preferences.write_text(f'[General]\nappearance={theme}\nUseEmbeddedMonospacedFont=false\n')
 
