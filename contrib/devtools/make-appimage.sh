@@ -24,6 +24,7 @@ ln -s reliquiae.png "$appdir/.DirIcon"
 mksquashfs "$appdir" "$work/filesystem" -all-root -noappend -comp gzip
 cat "$work/runtime" "$work/filesystem" > "$work/wallet.AppImage"
 chmod +x "$work/wallet.AppImage"
-# Exercise the GUI without FUSE or a real display.
-HOME="$work" xvfb-run -a "$work/wallet.AppImage" --appimage-extract-and-run -version
+# Exercise both static Qt platform plugins without FUSE or a real display.
+HOME="$work" QT_QPA_PLATFORM=offscreen "$work/wallet.AppImage" --appimage-extract-and-run -version
+HOME="$work" QT_QPA_PLATFORM=xcb xvfb-run -a "$work/wallet.AppImage" --appimage-extract-and-run -version
 mv "$work/wallet.AppImage" "$output"

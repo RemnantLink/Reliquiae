@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+env:
+  # Static Qt still links the desktop font, XCB and keyboard libraries dynamically.
+  LINUX_QT_PACKAGES: >-
+    libfontconfig1 libfreetype6 libxcb1 libxcb-icccm4 libxcb-image0
+    libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-render-util0
+    libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0
+    libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0
+
 jobs:
   build:
     name: Build ${{ matrix.target }}
@@ -51,7 +59,8 @@ jobs:
           if [[ "$TARGET" == win64 ]]; then
             packages+=(g++-mingw-w64-x86-64-posix nsis zip)
           else
-            packages+=(squashfs-tools desktop-file-utils xvfb xauth)
+            read -ra runtime_packages <<< "$LINUX_QT_PACKAGES"
+            packages+=(squashfs-tools desktop-file-utils xvfb xauth "${runtime_packages[@]}")
           fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "${packages[@]}"
@@ -59,6 +68,9 @@ jobs:
       - name: Install macOS build tools
         if: runner.os == 'macOS'
         run: |
+          sudo xcode-select --switch /Applications/Xcode_16.4.app
+          xcodebuild -version
+          xcrun --show-sdk-version
           brew install autoconf automake libtool pkgconf gnu-sed
           echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
           python3 -m venv "$RUNNER_TEMP/py"
@@ -162,5 +174,8 @@ jobs:
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "Reliquiae Qt ${GITHUB_REF_NAME#reliquiae-qt-}" \
-            --notes "Test network only. Coins have no real value. Unsigned builds, with ad-hoc signing on macOS." \
+            --notes "Test network only. Coins have no real value. Unsigned builds, with ad-hoc signing on macOS.
+
+          The Linux Qt wallet (AppImage and tarball) requires desktop font, XCB and keyboard libraries.
+          On Ubuntu 22.04, install them with \`sudo apt install $LINUX_QT_PACKAGES\`." \
             SHA256SUMS ./*.exe ./*.zip ./*.tar.gz ./*.AppImage ./*.dmg
