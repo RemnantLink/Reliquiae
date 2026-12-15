@@ -1,0 +1,166 @@
+name: Reliquiae Qt release
+
+on:
+  push:
+    tags: ['reliquiae-qt-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: win64
+            host: x86_64-w64-mingw32
+            runner: ubuntu-22.04
+          - target: linux-x86_64
+            host: x86_64-pc-linux-gnu
+            runner: ubuntu-22.04
+          - target: linux-arm64
+            host: aarch64-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: macos-arm64
+            host: arm64-apple-darwin
+            runner: macos-15
+          - target: macos-x86_64
+            host: x86_64-apple-darwin
+            runner: macos-15-intel
+    env:
+      HOST: ${{ matrix.host }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          packages=(build-essential autoconf automake libtool pkg-config cmake
+                    bison gperf python3-setuptools bsdmainutils patch)
+          if [[ "$TARGET" == win64 ]]; then
+            packages+=(g++-mingw-w64-x86-64-posix nsis zip)
+          else
+            packages+=(squashfs-tools desktop-file-utils xvfb xauth)
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+
+      - name: Install macOS build tools
+        if: runner.os == 'macOS'
+        run: |
+          brew install autoconf automake libtool pkgconf gnu-sed
+          echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install setuptools==75.8.0
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+
+      - name: Build pinned dependencies and wallet
+        run: |
+          # depends pins Qt and the other libraries by version and SHA-256.
+          make -C depends -j3 HOST="$HOST" NO_UPNP=1 NO_NATPMP=1 NO_ZMQ=1 NO_USDT=1 OSX_MIN_VERSION=12.0
+          ./autogen.sh
+          CONFIG_SITE="$PWD/depends/$HOST/share/config.site" ./configure \
+            --prefix=/usr --with-gui=qt5 --with-sqlite=yes --with-qrencode=yes \
+            --disable-tests --disable-bench --disable-fuzz-binary --disable-shared \
+            --without-libs --disable-ccache CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0"
+          make -j3
+          mkdir out
+
+      - name: Package Windows installer and portable ZIP
+        if: matrix.target == 'win64'
+        run: |
+          make deploy
+          mv reliquiae-*-win64-setup.exe out/
+          cp COPYING doc/README_windows.txt release/
+          (cd release && zip -9 ../out/reliquiae-win64.zip reliquiaed.exe reliquiae-*.exe COPYING README_windows.txt)
+
+      - name: Package Linux archive and AppImage
+        if: startsWith(matrix.target, 'linux-')
+        run: |
+          make install-strip DESTDIR="$PWD/AppDir"
+          cp COPYING AppDir/usr/
+          desktop-file-validate AppDir/usr/share/applications/reliquiae-qt.desktop
+          tar -C AppDir/usr -czf "out/reliquiae-$TARGET.tar.gz" .
+          bash contrib/devtools/make-appimage.sh AppDir "out/reliquiae-qt-$TARGET.AppImage"
+
+      - name: Package ad-hoc signed macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          make appbundle
+          app=Reliquiae-Qt.app
+          bin="$app/Contents/MacOS/Reliquiae-Qt"
+          lipo "$bin" -verify_arch "${TARGET#macos-}"
+          # Static depends builds should need only macOS system libraries.
+          otool -L "$bin" | awk 'NR > 1 && $1 !~ /^\/(System\/Library|usr\/lib)\// {print; exit 1}'
+          /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 12.0' "$app/Contents/Info.plist"
+          cp COPYING "$app/Contents/Resources/"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir image
+          mv "$app" image/
+          ln -s /Applications image/Applications
+          dmg="out/Reliquiae-Qt-$TARGET.dmg"
+          hdiutil create -fs HFS+ -volname Reliquiae-Qt -format UDZO -srcfolder image "$dmg"
+          codesign --sign - "$dmg"
+          hdiutil verify "$dmg"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: out
+      - name: Hash all installers and archives
+        working-directory: out
+        run: |
+          test "$(find . -type f | wc -l)" -eq 8
+          sha256sum -- *.exe *.zip *.tar.gz *.AppImage *.dmg > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums
+          path: out/SHA256SUMS
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/reliquiae-qt-v')
+    needs: checksums
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+          path: out
+      - name: Create draft for the existing tag
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "Reliquiae Qt ${GITHUB_REF_NAME#reliquiae-qt-}" \
+            --notes "Test network only. Coins have no real value. Unsigned builds, with ad-hoc signing on macOS." \
+            SHA256SUMS ./*.exe ./*.zip ./*.tar.gz ./*.AppImage ./*.dmg
