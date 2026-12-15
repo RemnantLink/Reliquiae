@@ -46,15 +46,15 @@ static const int TOOLTIP_WRAP_THRESHOLD = 80;
 /* Number of frames in spinner animation */
 #define SPINNER_FRAMES 36
 
-#define QAPP_ORG_NAME "Bitcoin"
-#define QAPP_ORG_DOMAIN "bitcoin.org"
+#define QAPP_ORG_NAME "Reliquiae"
+#define QAPP_ORG_DOMAIN "reliquiae.org"
 
-#define QAPP_APP_NAME_DEFAULT "Elements-Qt"
-#define QAPP_APP_NAME_TESTNET "Elements-Qt-testnet"
-#define QAPP_APP_NAME_SIGNET "Elements-Qt-signet"
-#define QAPP_APP_NAME_REGTEST "Elements-Qt-regtest"
-#define QAPP_APP_NAME_LIQUID "Elements-Qt (Liquid)"
-#define QAPP_APP_NAME_LIQUIDTESTNET "Elements-Qt (liquidtestnet)"
+#define QAPP_APP_NAME_DEFAULT "Reliquiae-Qt"
+#define QAPP_APP_NAME_TESTNET "Reliquiae-Qt-testnet"
+#define QAPP_APP_NAME_SIGNET "Reliquiae-Qt-signet"
+#define QAPP_APP_NAME_REGTEST "Reliquiae-Qt-regtest"
+#define QAPP_APP_NAME_LIQUID "Reliquiae-Qt (Liquid)"
+#define QAPP_APP_NAME_LIQUIDTESTNET "Reliquiae-Qt (liquidtestnet)"
 
 /* One gigabyte (GB) in bytes */
 static constexpr uint64_t GB_BYTES{1000000000};

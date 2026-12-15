@@ -23,7 +23,7 @@ import argparse
 
 # Parse arguments
 parser = argparse.ArgumentParser()
-parser.add_argument("--elementsd-dir", type=str, default="./src")
+parser.add_argument("--reliquiaed-dir", type=str, default="./src")
 parser.add_argument("--no-cleanup", default=False, action="store_true")
 
 args = parser.parse_args()
@@ -31,17 +31,17 @@ args = parser.parse_args()
 # Setup daemons
 alice = Daemon(
     "Alice",
-    "elements",
-    args.elementsd_dir + "/elementsd",
-    "contrib/assets_tutorial/elements1.conf",
+    "reliquiae",
+    args.reliquiaed_dir + "/reliquiaed",
+    "contrib/assets_tutorial/reliquiae1.conf",
     not args.no_cleanup,
 )
 
 carol = Daemon(
     "Carol",
-    "elements",
-    args.elementsd_dir + "/elementsd",
-    "contrib/assets_tutorial/elements2.conf",
+    "reliquiae",
+    args.reliquiaed_dir + "/reliquiaed",
+    "contrib/assets_tutorial/reliquiae2.conf",
     not args.no_cleanup,
 )
 

@@ -323,8 +323,8 @@ def ready_snapshot(document):
 def main(argv=None):
     global BIN
     BIN = parse_bin(sys.argv[1:] if argv is None else argv)
-    if not (BIN / 'elementsd').is_file():
-        raise SystemExit('build elementsd at ' + str(BIN / 'elementsd'))
+    if not (BIN / 'reliquiaed').is_file():
+        raise SystemExit('build reliquiaed at ' + str(BIN / 'reliquiaed'))
     datadir = Path(tempfile.mkdtemp(prefix='reliquiae-pqtest-devnet-', dir='/tmp'))
     os.chmod(datadir, 0o700)
     # up creates the root itself and refuses an existing directory.

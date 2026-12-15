@@ -16,7 +16,7 @@
  * for both bitcoind and bitcoin-qt, to make it harder for attackers to
  * target servers or GUI users specifically.
  */
-const std::string CLIENT_NAME("Elements Core");
+const std::string CLIENT_NAME(PACKAGE_NAME);
 
 
 #ifdef HAVE_BUILD_INFO
@@ -91,12 +91,12 @@ std::string CopyrightHolders(const std::string& strPrefix)
 
 std::string LicenseInfo()
 {
-    const std::string URL_SOURCE_CODE = "<https://github.com/ElementsProject/elements>";
+    const std::string URL_SOURCE_CODE = "<https://github.com/RemnantLink/Reliquiae>";
 
     return CopyrightHolders(strprintf(_("Copyright (C) %i-%i").translated, 2009, COPYRIGHT_YEAR) + " ") + "\n" +
            "\n" +
-           strprintf(_("Please contribute if you find %s useful. "
-                       "Visit %s for further information about the software.").translated, PACKAGE_NAME, "<" PACKAGE_URL ">") +
+           _("Reliquiae is a test network built on Elements and Bitcoin Core. Test coins have no real value.").translated + "\n" +
+           strprintf(_("Visit %s for more information.").translated, "<" PACKAGE_URL ">") +
            "\n" +
            strprintf(_("The source code is available from %s.").translated, URL_SOURCE_CODE) +
            "\n" +

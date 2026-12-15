@@ -100,7 +100,7 @@ int main(int argc, char* argv[])
     // The minimal plugin has no Cocoa drawing context for native controls.
     if (app.platformName() == "minimal") app.setStyle("Fusion");
 #endif
-    app.setApplicationName("Elements-Qt-test");
+    app.setApplicationName("Reliquiae-Qt-test");
     app.createNode(*init);
 
     AppTests app_tests(app);

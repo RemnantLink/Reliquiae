@@ -111,7 +111,7 @@ def main():
         side_port = port()
         side = [f'-chain={CHAIN}', f'-datadir={data}', '-validatepegin=1', '-txindex=1', '-keypool=8',
                 f'-mainchainrpcport={parent_port}', f'-mainchainrpccookiefile={cookie}', '-fallbackfee=0.0002', *local]
-        with daemon([BIN / 'elementsd', f'-rpcport={side_port}', *side], data / CHAIN / '.cookie',
+        with daemon([BIN / 'reliquiaed', f'-rpcport={side_port}', *side], data / CHAIN / '.cookie',
                     side_port, run / 'side.log') as node:
             fixture = prepare(node, btc)
         for view in variants(run):

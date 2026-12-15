@@ -11,6 +11,9 @@ PACKAGE_BUGREPORT=@PACKAGE_BUGREPORT@
 SRCDIR=@abs_top_srcdir@
 BUILDDIR=@abs_top_builddir@
 EXEEXT=@EXEEXT@
+DAEMON=@BITCOIN_DAEMON_NAME@
+CLI=@BITCOIN_CLI_NAME@
+WALLET_TOOL=@BITCOIN_WALLET_TOOL_NAME@
 RPCAUTH=@abs_top_srcdir@/share/rpcauth/rpcauth.py
 
 [components]

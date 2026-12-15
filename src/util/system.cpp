@@ -93,7 +93,7 @@ const int64_t nStartupTime = GetTime();
 #ifdef LIQUID
 const char * const BITCOIN_CONF_FILENAME = "liquid.conf";
 #else
-const char * const BITCOIN_CONF_FILENAME = "elements.conf";
+const char * const BITCOIN_CONF_FILENAME = "reliquiae.conf";
 #endif
 const char * const BITCOIN_SETTINGS_FILENAME = "settings.json";
 
@@ -704,7 +704,7 @@ std::string ArgsManager::GetHelpMessage() const
                 usage += HelpMessageGroup("UI Options:");
                 break;
             case OptionsCategory::ELEMENTS:
-                usage += HelpMessageGroup("Elements Options:");
+                usage += HelpMessageGroup("Reliquiae Options:");
                 break;
             case OptionsCategory::COMMANDS:
                 usage += HelpMessageGroup("Commands:");
@@ -812,12 +812,12 @@ fs::path GetDefaultDataDir()
 #else
 fs::path GetDefaultDataDir()
 {
-    // Windows: C:\Users\Username\AppData\Roaming\Bitcoin
-    // macOS: ~/Library/Application Support/Bitcoin
-    // Unix-like: ~/.bitcoin
+    // Windows: C:\Users\Username\AppData\Roaming\Reliquiae
+    // macOS: ~/Library/Application Support/Reliquiae
+    // Unix-like: ~/.reliquiae
 #ifdef WIN32
     // Windows
-    return GetSpecialFolderPath(CSIDL_APPDATA) / "Elements";
+    return GetSpecialFolderPath(CSIDL_APPDATA) / "Reliquiae";
 #else
     fs::path pathRet;
     char* pszHome = getenv("HOME");
@@ -827,10 +827,10 @@ fs::path GetDefaultDataDir()
         pathRet = fs::path(pszHome);
 #ifdef MAC_OSX
     // macOS
-    return pathRet / "Library/Application Support/Elements";
+    return pathRet / "Library/Application Support/Reliquiae";
 #else
     // Unix-like
-    return pathRet / ".elements";
+    return pathRet / ".reliquiae";
 #endif
 #endif
 }

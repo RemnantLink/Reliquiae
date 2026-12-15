@@ -146,7 +146,7 @@ def owned(pid, root):
     command = command_of(pid)
     if not command or str(root) not in command:
         return False
-    return 'elementsd' in command or 'devnet.py' in command
+    return 'reliquiaed' in command or 'devnet.py' in command
 
 
 def free_port():
@@ -594,9 +594,9 @@ def cmd_up(root, bindir, interval, snapshot_path=None):
         prepared_snapshot = str(prepare_snapshot_path(snapshot_path))
     if root.exists():
         raise DevnetError('datadir already exists; run down and reset first: ' + str(root))
-    elementsd = bindir / 'elementsd'
-    if not elementsd.is_file() or not os.access(elementsd, os.X_OK):
-        raise DevnetError('missing executable elementsd in ' + str(bindir))
+    reliquiaed = bindir / 'reliquiaed'
+    if not reliquiaed.is_file() or not os.access(reliquiaed, os.X_OK):
+        raise DevnetError('missing executable reliquiaed in ' + str(bindir))
     root.mkdir(mode=0o700)
     try:
         write_marker(root)
@@ -613,7 +613,7 @@ def cmd_up(root, bindir, interval, snapshot_path=None):
             state['snapshot'] = prepared_snapshot
         save_state(root, state)
         # The wallet has to be up first: its pq_identity is a -pqpeer pin on every member.
-        wallet = start_node(elementsd, root, 'wallet', [
+        wallet = start_node(reliquiaed, root, 'wallet', [
             '-anyonecanspendaremine=0', '-unsafesqlitesync=1', '-walletrbf=0'])
         state['nodes'].append(wallet)
         state['pids'].append(wallet['pid'])
@@ -625,7 +625,7 @@ def cmd_up(root, bindir, interval, snapshot_path=None):
             raise DevnetError('wallet pq_identity is not a 64-hex commitment')
         members = []
         for slot in range(MEMBERS):
-            node = start_node(elementsd, root, 'member' + str(slot), [
+            node = start_node(reliquiaed, root, 'member' + str(slot), [
                 '-pqmember=' + str(slot), '-pqrequireauth=1', '-pqpeer=' + identity,
                 '-disablewallet=1'])
             members.append(node)
@@ -1246,7 +1246,7 @@ def parse_args(argv):
     parser.add_argument('command', choices=('up', 'down', 'status', 'demo', 'reset', 'snapshot', '_produce'))
     parser.add_argument('snapshot_path', nargs='?', type=Path, help='Output path for the snapshot command')
     parser.add_argument('--datadir-root', type=Path, help='Runtime directory. Default: $TMPDIR/reliquiae-pqtest-devnet')
-    parser.add_argument('--bin-dir', type=Path, help='Directory containing elementsd. Default: <repo>/.tmp/build/src')
+    parser.add_argument('--bin-dir', type=Path, help='Directory containing reliquiaed. Default: <repo>/.tmp/build/src')
     parser.add_argument('--interval', type=float, default=10, help='Seconds between blocks (default: 10)')
     parser.add_argument('--snapshot', type=Path, help='Write an observer snapshot here while the devnet is up')
     args = parser.parse_args(argv)

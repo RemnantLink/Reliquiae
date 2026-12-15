@@ -831,7 +831,7 @@ BOOST_AUTO_TEST_CASE(util_GetChainName)
     std::string error;
 
     BOOST_CHECK(test_args.ParseParameters(0, (char**)argv_testnet, error));
-    std::string default_chain = "liquidv1";
+    std::string default_chain = "reliquiae-pqtest";
     BOOST_CHECK_EQUAL(test_args.GetChainName(), default_chain);
 
     BOOST_CHECK(test_args.ParseParameters(2, (char**)argv_testnet, error));
@@ -1190,7 +1190,7 @@ BOOST_FIXTURE_TEST_CASE(util_ChainMerge, ChainMergeTestingSetup)
     // Results file is formatted like:
     //
     //   <input> || <output>
-    BOOST_CHECK_EQUAL(out_sha_hex, "4b5aebc617224a00e19eeda5e11986506256c859b0e4068ddc338edb9ba341be");
+    BOOST_CHECK_EQUAL(out_sha_hex, "81aebaab1207fdf7a76973212a0843abdcdded8f91a4ed456d9ac572bc335064");
 }
 
 BOOST_AUTO_TEST_CASE(util_ReadWriteSettings)

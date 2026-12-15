@@ -2,17 +2,18 @@
 
 *.exe
 *.pdb
-src/elements
-src/elementsd
-src/elements-cli
-src/elements-gui
-src/elements-node
-src/elements-tx
-src/elements-util
-src/elements-wallet
-src/test/fuzz/fuzz
+src/reliquiae
+src/reliquiaed
+src/reliquiae-cli
+src/reliquiae-gui
+src/reliquiae-node
+src/reliquiae-tx
+src/reliquiae-util
+src/reliquiae-wallet
+src/test/fuzz/reliquiae-fuzz
 src/test/test_bitcoin
-src/qt/test/test_elements-qt
+src/test/pq_sign
+src/qt/test/test_reliquiae-qt
 
 # autoreconf
 Makefile.in
@@ -94,8 +95,8 @@ src/qt/bitcoin-qt.includes
 *.qm
 Makefile
 !depends/Makefile
-src/qt/elements-qt
-Elements-Qt.app
+src/qt/reliquiae-qt
+Reliquiae-Qt.app
 
 # Qt Creator
 Makefile.am.user

@@ -72,7 +72,7 @@ class FedPegTest(BitcoinTestFramework):
                 "-rpcport="+str(rpc_port(n)),
             ]
             if self.options.parent_bitcoin:
-                # bitcoind can't read elements.conf config files
+                # bitcoind can't read reliquiae.conf config files
                 extra_args.extend([
                     "-regtest=1",
                     "-printtoconsole=0",

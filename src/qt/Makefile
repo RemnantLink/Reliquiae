@@ -1,11 +1,11 @@
 .PHONY: FORCE
 all: FORCE
-	$(MAKE) -C .. elements_qt test_elements_qt
+	$(MAKE) -C .. reliquiae_qt test_reliquiae_qt
 clean: FORCE
-	$(MAKE) -C .. elements_qt_clean test_elements_qt_clean
+	$(MAKE) -C .. reliquiae_qt_clean test_reliquiae_qt_clean
 check: FORCE
-	$(MAKE) -C .. test_elements_qt_check
-elements-qt elements-qt.exe: FORCE
-	 $(MAKE) -C .. elements_qt
+	$(MAKE) -C .. test_reliquiae_qt_check
+reliquiae-qt reliquiae-qt.exe: FORCE
+	 $(MAKE) -C .. reliquiae_qt
 apk: FORCE
-	$(MAKE) -C .. elements_qt_apk
+	$(MAKE) -C .. reliquiae_qt_apk

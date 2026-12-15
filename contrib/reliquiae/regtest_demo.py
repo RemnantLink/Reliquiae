@@ -30,14 +30,14 @@ def free_port():
 
 class Node:
     def __init__(self, bindir, datadir, owner):
-        self.cli = bindir / 'elements-cli'
+        self.cli = bindir / 'reliquiae-cli'
         self.datadir = datadir
         self.datadir.mkdir(mode=0o700)
         self.port = free_port()
         self.rpcport = free_port()
         self.log = (datadir / 'process.log').open('w')
         self.process = subprocess.Popen([
-            str(bindir / 'elementsd'), '-chain=elementsregtest',
+            str(bindir / 'reliquiaed'), '-chain=elementsregtest',
             '-datadir=' + str(datadir), '-server=1', '-listen=1',
             '-bind=127.0.0.1:' + str(self.port), '-port=' + str(self.port),
             '-rpcbind=127.0.0.1', '-rpcallowip=127.0.0.1',
@@ -97,16 +97,16 @@ def wait_for(predicate, description, timeout=30):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bindir', required=True, type=Path,
-                        help='Directory containing elementsd and elements-cli')
+                        help='Directory containing reliquiaed and reliquiae-cli')
     parser.add_argument('--legacy-wallet', action='store_true',
                         help='Use a legacy recipient wallet as well as the legacy genesis-funding wallet')
     parser.add_argument('--publish', type=Path,
                         help='Parent directory for verified, secret-free results')
     args = parser.parse_args()
     bindir = args.bindir.resolve()
-    binaries = [bindir / name for name in ('elementsd', 'elements-cli')]
+    binaries = [bindir / name for name in ('reliquiaed', 'reliquiae-cli')]
     if not all(path.is_file() and os.access(path, os.X_OK) for path in binaries):
-        parser.error('--bindir must contain executable elementsd and elements-cli')
+        parser.error('--bindir must contain executable reliquiaed and reliquiae-cli')
     run = Path(tempfile.mkdtemp(prefix='reliquiae-regtest-demo-'))
     state = {
         'status': 'incomplete', 'run_id': run.name,

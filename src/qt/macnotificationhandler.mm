@@ -13,7 +13,7 @@
 - (NSString *)__bundleIdentifier
 {
     if (self == [NSBundle mainBundle]) {
-        return @"org.elementsproject.Elements-Qt";
+        return @"org.reliquiae.Reliquiae-Qt";
     } else {
         return [self __bundleIdentifier];
     }

@@ -93,7 +93,7 @@ def main():
         sys.exit(1)
 
     # Build list of tests
-    test_list_all = parse_test_list(fuzz_bin=os.path.join(config["environment"]["BUILDDIR"], 'src', 'test', 'fuzz', 'fuzz'))
+    test_list_all = parse_test_list(fuzz_bin=os.path.join(config["environment"]["BUILDDIR"], 'src', 'test', 'fuzz', 'reliquiae-fuzz'))
 
     if not test_list_all:
         logging.error("No fuzz targets found")
@@ -136,7 +136,7 @@ def main():
     try:
         help_output = subprocess.run(
             args=[
-                os.path.join(config["environment"]["BUILDDIR"], 'src', 'test', 'fuzz', 'fuzz'),
+                os.path.join(config["environment"]["BUILDDIR"], 'src', 'test', 'fuzz', 'reliquiae-fuzz'),
                 '-help=1',
             ],
             env=get_fuzz_env(target=test_list_selection[0], source_dir=config['environment']['SRCDIR']),
@@ -208,7 +208,7 @@ def generate_corpus(*, fuzz_pool, src_dir, build_dir, corpus_dir, targets):
         target_corpus_dir = os.path.join(corpus_dir, target)
         os.makedirs(target_corpus_dir, exist_ok=True)
         command = [
-            os.path.join(build_dir, 'src', 'test', 'fuzz', 'fuzz'),
+            os.path.join(build_dir, 'src', 'test', 'fuzz', 'reliquiae-fuzz'),
             "-runs=100000",
             target_corpus_dir,
         ]
@@ -223,7 +223,7 @@ def merge_inputs(*, fuzz_pool, corpus, test_list, src_dir, build_dir, merge_dir)
     jobs = []
     for t in test_list:
         args = [
-            os.path.join(build_dir, 'src', 'test', 'fuzz', 'fuzz'),
+            os.path.join(build_dir, 'src', 'test', 'fuzz', 'reliquiae-fuzz'),
             '-merge=1',
             '-shuffle=0',
             '-prefer_small=1',
@@ -257,7 +257,7 @@ def run_once(*, fuzz_pool, corpus, test_list, src_dir, build_dir, use_valgrind):
         corpus_path = os.path.join(corpus, t)
         os.makedirs(corpus_path, exist_ok=True)
         args = [
-            os.path.join(build_dir, 'src', 'test', 'fuzz', 'fuzz'),
+            os.path.join(build_dir, 'src', 'test', 'fuzz', 'reliquiae-fuzz'),
             '-runs=1',
             corpus_path,
         ]

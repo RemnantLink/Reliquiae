@@ -627,8 +627,8 @@ jobs:
       - name: Run unit tests
         shell: cmd
         run: |
-          src\test_elements.exe -l test_suite
-          src\bench_elements.exe > NUL
+          src\test_bitcoin.exe -l test_suite
+          src\bench_reliquiae.exe > NUL
           python test\util\test_runner.py
           python test\util\rpcauth-test.py
 

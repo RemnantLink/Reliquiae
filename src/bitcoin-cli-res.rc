@@ -14,14 +14,14 @@ BEGIN
     BEGIN
         BLOCK "040904E4" // U.S. English - multilingual (hex)
         BEGIN
-            VALUE "CompanyName",        "Elements Project"
-            VALUE "FileDescription",    "elements-cli (JSON-RPC client for " PACKAGE_NAME ")"
+            VALUE "CompanyName",        "Reliquiae"
+            VALUE "FileDescription",    "reliquiae-cli (JSON-RPC client for " PACKAGE_NAME ")"
             VALUE "FileVersion",        PACKAGE_VERSION
-            VALUE "InternalName",       "elements-cli"
+            VALUE "InternalName",       "reliquiae-cli"
             VALUE "LegalCopyright",     COPYRIGHT_STR
             VALUE "LegalTrademarks1",   "Distributed under the MIT software license, see the accompanying file COPYING or http://www.opensource.org/licenses/mit-license.php."
-            VALUE "OriginalFilename",   "elements-cli.exe"
-            VALUE "ProductName",        "elements-cli"
+            VALUE "OriginalFilename",   "reliquiae-cli.exe"
+            VALUE "ProductName",        "reliquiae-cli"
             VALUE "ProductVersion",     PACKAGE_VERSION
         END
     END

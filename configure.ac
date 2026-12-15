@@ -7,7 +7,7 @@ define(_CLIENT_VERSION_IS_RELEASE, true)
 define(_COPYRIGHT_YEAR, 2026)
 define(_COPYRIGHT_HOLDERS,[The %s developers])
 define(_COPYRIGHT_HOLDERS_SUBSTITUTION,[[Elements Project]])
-AC_INIT([Elements Core],m4_join([.], _CLIENT_VERSION_MAJOR, _CLIENT_VERSION_MINOR, _CLIENT_VERSION_BUILD)m4_if(_CLIENT_VERSION_RC, [0], [], [rc]_CLIENT_VERSION_RC),[https://github.com/ElementsProject/elements/issues],[elements],[https://elementsproject.org/])
+AC_INIT([Reliquiae Core],m4_join([.], _CLIENT_VERSION_MAJOR, _CLIENT_VERSION_MINOR, _CLIENT_VERSION_BUILD)m4_if(_CLIENT_VERSION_RC, [0], [], [rc]_CLIENT_VERSION_RC),[https://github.com/RemnantLink/Reliquiae/issues],[reliquiae],[https://reliquiae.org])
 AC_CONFIG_SRCDIR([src/validation.cpp])
 AC_CONFIG_HEADERS([src/config/bitcoin-config.h])
 AC_CONFIG_AUX_DIR([build-aux])
@@ -19,15 +19,15 @@ if test "$PKG_CONFIG" = ""; then
   AC_MSG_ERROR([pkg-config not found])
 fi
 
-BITCOIN_DAEMON_NAME=elementsd
-BITCOIN_GUI_NAME=elements-qt
-BITCOIN_CLI_NAME=elements-cli
-BITCOIN_TX_NAME=elements-tx
-BITCOIN_UTIL_NAME=elements-util
-BITCOIN_WALLET_TOOL_NAME=elements-wallet
+BITCOIN_DAEMON_NAME=reliquiaed
+BITCOIN_GUI_NAME=reliquiae-qt
+BITCOIN_CLI_NAME=reliquiae-cli
+BITCOIN_TX_NAME=reliquiae-tx
+BITCOIN_UTIL_NAME=reliquiae-util
+BITCOIN_WALLET_TOOL_NAME=reliquiae-wallet
 dnl Multi Process
-BITCOIN_MP_NODE_NAME=elements-node
-BITCOIN_MP_GUI_NAME=elements-gui
+BITCOIN_MP_NODE_NAME=reliquiae-node
+BITCOIN_MP_GUI_NAME=reliquiae-gui
 
 dnl Unless the user specified ARFLAGS, force it to be cr
 AC_ARG_VAR([ARFLAGS], [Flags for the archiver, defaults to <cr> if not set])
@@ -1756,7 +1756,7 @@ if test "$bitcoin_enable_qt" != "no"; then
     AC_MSG_WARN([xgettext is required to update qt translations])
   fi
 
-  AC_MSG_CHECKING([whether to build test_bitcoin-qt])
+  AC_MSG_CHECKING([whether to build test_reliquiae-qt])
   if test "$use_gui_tests$bitcoin_enable_qt_test" = "yesyes"; then
     AC_MSG_RESULT([yes])
     BUILD_TEST_QT="yes"

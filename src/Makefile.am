@@ -81,29 +81,29 @@ TESTS =
 BENCHMARKS =
 
 if BUILD_BITCOIND
-  bin_PROGRAMS += elementsd
+  bin_PROGRAMS += reliquiaed
 endif
 
 if BUILD_BITCOIN_NODE
-  bin_PROGRAMS += elements-node
+  bin_PROGRAMS += reliquiae-node
 endif
 
 if BUILD_BITCOIN_CLI
-  bin_PROGRAMS += elements-cli
+  bin_PROGRAMS += reliquiae-cli
 endif
 
 if BUILD_BITCOIN_TX
-  bin_PROGRAMS += elements-tx
+  bin_PROGRAMS += reliquiae-tx
 endif
 
 if ENABLE_WALLET
 if BUILD_BITCOIN_WALLET
-  bin_PROGRAMS += elements-wallet
+  bin_PROGRAMS += reliquiae-wallet
 endif
 endif
 
 if BUILD_BITCOIN_UTIL
-  bin_PROGRAMS += elements-util
+  bin_PROGRAMS += reliquiae-util
 endif
 
 .PHONY: FORCE check-symbols check-security
@@ -711,16 +711,16 @@ nodist_libbitcoin_util_a_SOURCES = $(srcdir)/obj/build.h
 #
 
 # bitcoind & bitcoin-node binaries #
-elements_daemon_sources = bitcoind.cpp
-elements_bin_cppflags = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
-elements_bin_cxxflags = $(AM_CXXFLAGS) $(PIE_FLAGS)
-elements_bin_ldflags = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
+reliquiae_daemon_sources = bitcoind.cpp
+reliquiae_bin_cppflags = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
+reliquiae_bin_cxxflags = $(AM_CXXFLAGS) $(PIE_FLAGS)
+reliquiae_bin_ldflags = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
 
 if TARGET_WINDOWS
-elements_daemon_sources += bitcoind-res.rc
+reliquiae_daemon_sources += bitcoind-res.rc
 endif
 
-elements_bin_ldadd = \
+reliquiae_bin_ldadd = \
   $(LIBBITCOIN_WALLET) \
   $(LIBBITCOIN_COMMON) \
   $(LIBBITCOIN_UTIL) \
@@ -734,50 +734,50 @@ elements_bin_ldadd = \
   $(LIBSECP256K1) \
   $(LIBELEMENTSSIMPLICITY)
 
-elements_bin_ldadd += $(BDB_LIBS) $(MINIUPNPC_LIBS) $(NATPMP_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS) $(SQLITE_LIBS)
+reliquiae_bin_ldadd += $(BDB_LIBS) $(MINIUPNPC_LIBS) $(NATPMP_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS) $(SQLITE_LIBS)
 
-elementsd_SOURCES = $(elements_daemon_sources) init/bitcoind.cpp
-elementsd_CPPFLAGS = $(elements_bin_cppflags)
-elementsd_CXXFLAGS = $(elements_bin_cxxflags)
-elementsd_LDFLAGS = $(elements_bin_ldflags)
-elementsd_LDADD = $(LIBBITCOIN_NODE) $(elements_bin_ldadd)
+reliquiaed_SOURCES = $(reliquiae_daemon_sources) init/bitcoind.cpp
+reliquiaed_CPPFLAGS = $(reliquiae_bin_cppflags)
+reliquiaed_CXXFLAGS = $(reliquiae_bin_cxxflags)
+reliquiaed_LDFLAGS = $(reliquiae_bin_ldflags)
+reliquiaed_LDADD = $(LIBBITCOIN_NODE) $(reliquiae_bin_ldadd)
 
-elements_node_SOURCES = $(elements_daemon_sources) init/bitcoin-node.cpp
-elements_node_CPPFLAGS = $(elements_bin_cppflags)
-elements_node_CXXFLAGS = $(elements_bin_cxxflags)
-elements_node_LDFLAGS = $(elements_bin_ldflags)
-elements_node_LDADD = $(LIBBITCOIN_NODE) $(elements_bin_ldadd) $(LIBBITCOIN_IPC) $(LIBMULTIPROCESS_LIBS)
+reliquiae_node_SOURCES = $(reliquiae_daemon_sources) init/bitcoin-node.cpp
+reliquiae_node_CPPFLAGS = $(reliquiae_bin_cppflags)
+reliquiae_node_CXXFLAGS = $(reliquiae_bin_cxxflags)
+reliquiae_node_LDFLAGS = $(reliquiae_bin_ldflags)
+reliquiae_node_LDADD = $(LIBBITCOIN_NODE) $(reliquiae_bin_ldadd) $(LIBBITCOIN_IPC) $(LIBMULTIPROCESS_LIBS)
 
 # bitcoin-cli binary #
-elements_cli_SOURCES = bitcoin-cli.cpp
-elements_cli_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(EVENT_CFLAGS)
-elements_cli_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
-elements_cli_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
+reliquiae_cli_SOURCES = bitcoin-cli.cpp
+reliquiae_cli_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(EVENT_CFLAGS)
+reliquiae_cli_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
+reliquiae_cli_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
 
 if TARGET_WINDOWS
-elements_cli_SOURCES += bitcoin-cli-res.rc
+reliquiae_cli_SOURCES += bitcoin-cli-res.rc
 endif
 
-elements_cli_LDADD = \
+reliquiae_cli_LDADD = \
   $(LIBBITCOIN_CLI) \
   $(LIBUNIVALUE) \
   $(LIBBITCOIN_UTIL) \
   $(LIBBITCOIN_CRYPTO)
 
-elements_cli_LDADD += $(EVENT_LIBS)
+reliquiae_cli_LDADD += $(EVENT_LIBS)
 #
 
 # bitcoin-tx binary #
-elements_tx_SOURCES = bitcoin-tx.cpp
-elements_tx_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
-elements_tx_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
-elements_tx_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
+reliquiae_tx_SOURCES = bitcoin-tx.cpp
+reliquiae_tx_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
+reliquiae_tx_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
+reliquiae_tx_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
 
 if TARGET_WINDOWS
-elements_tx_SOURCES += bitcoin-tx-res.rc
+reliquiae_tx_SOURCES += bitcoin-tx-res.rc
 endif
 
-elements_tx_LDADD = \
+reliquiae_tx_LDADD = \
   $(LIBUNIVALUE) \
   $(LIBBITCOIN_COMMON) \
   $(LIBBITCOIN_UTIL) \
@@ -788,12 +788,12 @@ elements_tx_LDADD = \
 #
 
 # bitcoin-wallet binary #
-elements_wallet_SOURCES = bitcoin-wallet.cpp
-elements_wallet_SOURCES += init/bitcoin-wallet.cpp
-elements_wallet_CPPFLAGS = $(elements_bin_cppflags)
-elements_wallet_CXXFLAGS = $(elements_bin_cxxflags)
-elements_wallet_LDFLAGS = $(elements_bin_ldflags)
-elements_wallet_LDADD = \
+reliquiae_wallet_SOURCES = bitcoin-wallet.cpp
+reliquiae_wallet_SOURCES += init/bitcoin-wallet.cpp
+reliquiae_wallet_CPPFLAGS = $(reliquiae_bin_cppflags)
+reliquiae_wallet_CXXFLAGS = $(reliquiae_bin_cxxflags)
+reliquiae_wallet_LDFLAGS = $(reliquiae_bin_ldflags)
+reliquiae_wallet_LDADD = \
   $(LIBBITCOIN_WALLET_TOOL) \
   $(LIBBITCOIN_WALLET) \
   $(LIBBITCOIN_COMMON) \
@@ -811,21 +811,21 @@ elements_wallet_LDADD = \
   $(SQLITE_LIBS)
 
 if TARGET_WINDOWS
-elements_wallet_SOURCES += bitcoin-wallet-res.rc
+reliquiae_wallet_SOURCES += bitcoin-wallet-res.rc
 endif
 #
 
 # bitcoin-util binary #
-elements_util_SOURCES = bitcoin-util.cpp
-elements_util_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
-elements_util_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
-elements_util_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
+reliquiae_util_SOURCES = bitcoin-util.cpp
+reliquiae_util_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES)
+reliquiae_util_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
+reliquiae_util_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS) $(PTHREAD_FLAGS)
 
 if TARGET_WINDOWS
-elements_util_SOURCES += bitcoin-util-res.rc
+reliquiae_util_SOURCES += bitcoin-util-res.rc
 endif
 
-elements_util_LDADD = \
+reliquiae_util_LDADD = \
   $(LIBBITCOIN_COMMON) \
   $(LIBBITCOIN_UTIL) \
   $(LIBUNIVALUE) \

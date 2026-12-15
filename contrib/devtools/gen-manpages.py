@@ -8,12 +8,12 @@ import sys
 import tempfile
 
 BINARIES = [
-'src/elementsd',
-'src/elements-cli',
-'src/elements-tx',
-'src/elements-wallet',
-'src/elements-util',
-'src/qt/elements-qt',
+'src/reliquiaed',
+'src/reliquiae-cli',
+'src/reliquiae-tx',
+'src/reliquiae-wallet',
+'src/reliquiae-util',
+'src/qt/reliquiae-qt',
 ]
 
 # Paths to external utilities.

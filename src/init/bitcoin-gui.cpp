@@ -15,7 +15,7 @@
 
 namespace init {
 namespace {
-const char* EXE_NAME = "bitcoin-gui";
+const char* EXE_NAME = "reliquiae-gui";
 
 class BitcoinGuiInit : public interfaces::Init
 {
